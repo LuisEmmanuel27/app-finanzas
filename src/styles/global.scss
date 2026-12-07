@@ -1,0 +1,13 @@
+@use 'base/reset';
+@use 'base/typography';
+
+:root {
+  --color-bg: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-text: #1c1c1e;
+  --color-muted: #6b6b70;
+  --color-primary: #2f6fed;
+  --color-income: #1f9d55;
+  --color-expense: #d64545;
+  --color-warning: #d9a400;
+}

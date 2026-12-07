@@ -1,0 +1,6 @@
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { min-height: 100dvh; line-height: 1.5; }
+img, svg { display: block; max-width: 100%; }
+input, button, textarea, select { font: inherit; }
