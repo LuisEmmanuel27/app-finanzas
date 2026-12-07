@@ -23,6 +23,11 @@ export default defineConfig({
     schema: {
       TURSO_DATABASE_URL: envField.string({context: 'server', access: 'secret'}),
       TURSO_AUTH_TOKEN: envField.string({context: 'server', access: 'secret', optional: true}),
+      BETTER_AUTH_SECRET: envField.string({ context: 'server', access: 'secret' }),
+      BETTER_AUTH_URL: envField.string({ context: 'server', access: 'secret' }),
+      GOOGLE_CLIENT_ID: envField.string({ context: 'server', access: 'secret' }),
+      GOOGLE_CLIENT_SECRET: envField.string({ context: 'server', access: 'secret' }),
+      ALLOWED_EMAILS: envField.string({ context: 'server', access: 'secret' }),
     }
   }
 });
