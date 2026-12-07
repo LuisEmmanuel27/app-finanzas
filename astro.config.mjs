@@ -1,5 +1,5 @@
 // @ts-check
-import { defineConfig } from 'astro/config';
+import { defineConfig, envField } from 'astro/config';
 import { fileURLToPath } from 'node:url';
 
 import react from '@astrojs/react';
@@ -19,4 +19,10 @@ export default defineConfig({
       },
     },
   },
+  env: {
+    schema: {
+      TURSO_DATABASE_URL: envField.string({context: 'server', access: 'secret'}),
+      TURSO_AUTH_TOKEN: envField.string({context: 'server', access: 'secret', optional: true}),
+    }
+  }
 });
