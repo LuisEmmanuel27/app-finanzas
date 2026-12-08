@@ -1,6 +1,6 @@
 declare namespace App {
   interface Locals {
-import LogoutButton from '@/features/auth/LogoutButton';
+    user: import('better-auth').User | null;
     session: import('better-auth').Session | null;
   }
 }
