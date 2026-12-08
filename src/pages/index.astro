@@ -1,19 +1,25 @@
 ---
 import Layout from '@/layouts/Layout.astro';
+import LogoutButton from '@/features/auth/LogoutButton';
+
+// El middleware garantiza que aquí siempre hay usuario
+const user = Astro.locals.user!;
 ---
 <Layout title="Inicio">
-  <main class="demo">
-    <h1>Finanzas</h1>
-    <p class="num">$1,234.50</p>
+  <main class="home">
+    <h1>Hola, {user.name}</h1>
+    <p>{user.email}</p>
+    <LogoutButton client:load />
   </main>
 </Layout>
 
 <style lang="scss">
   @use '@/styles/abstracts' as *;
 
-  .demo {
+  .home {
+    display: grid;
+    gap: 1rem;
     padding: 1rem;
-    background: var(--color-surface);
     @include tablet { padding: 2rem; }
   }
 </style>
