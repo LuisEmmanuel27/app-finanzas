@@ -1,5 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { auth, isAllowedEmail } from '@/server/auth';
+import { getMembership } from '@/server/permissions';
 
 // Rutas que se pueden ver sin sesión
 const PUBLIC_PATHS = ['/login', '/api/auth'];
@@ -24,6 +25,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
       return new Response('No autorizado', { status: 401 });
     }
     return context.redirect('/login');
+  }
+
+  if(pathname.startsWith('/e/')) {
+    const spaceId = pathname.split('/')[2];
+    const membership = spaceId ? await getMembership(user.id, spaceId) : null;
+
+    if(!membership) return new Response('No encontrado', { status: 404 });
+
+    context.locals.space = membership?.space;
+    context.locals.role = membership?.role;
   }
 
   return next();

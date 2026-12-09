@@ -1,0 +1,25 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import LogoutButton from '@/features/auth/LogoutButton';
+
+const user = Astro.locals.user!;
+const role = Astro.locals.role!;
+---
+<AppLayout title="Ajustes">
+  <section class="account">
+    <p>{user.name}</p>
+    <p class="muted">{user.email} · {role === 'owner' ? 'dueño' : 'miembro'}</p>
+    <LogoutButton client:load />
+  </section>
+</AppLayout>
+
+<style lang="scss">
+  .account {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .muted {
+    color: var(--color-muted);
+  }
+</style>

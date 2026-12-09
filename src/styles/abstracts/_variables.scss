@@ -1,6 +1,10 @@
-// Breakpoints (mobile first: the base is mobile)
-$bp-tablet: 768px;
+// Breakpoints (mobile first: la base es celular)
+$bp-tablet: 640px;
 $bp-desktop: 1024px;
 
 $radius: 0.5rem;
 $nav-height: 4rem;
+$header-height: 3.5rem;
+$sidebar-compact: 4.5rem;
+$sidebar-wide: 14rem;
+$touch-min: 44px; // área táctil mínima

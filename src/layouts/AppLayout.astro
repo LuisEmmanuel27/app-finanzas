@@ -1,0 +1,86 @@
+---
+import Layout from './Layout.astro';
+import AppNav from '@/components/AppNav.astro';
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+// El middleware ya validó la membresía en toda ruta /e/...
+const space = Astro.locals.space!;
+---
+<Layout title={`${title} · ${space.name}`}>
+  <div class="app" data-space-type={space.type}>
+    <header class="header">
+      <!-- En la Fase 4 esto abre el selector de espacios -->
+      <span class="space-name">{space.name}</span>
+    </header>
+
+    <AppNav spaceId={space.id} />
+
+    <main class="content">
+      <h1 class="title">{title}</h1>
+      <slot />
+    </main>
+  </div>
+</Layout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .app {
+    // Color de acento por tipo de espacio
+    --space-accent: var(--color-primary);
+
+    &[data-space-type='familiar'] {
+      --space-accent: #8a4fd8;
+    }
+
+    min-height: 100dvh;
+
+    @include tablet {
+      display: grid;
+      grid-template-columns: $sidebar-compact 1fr;
+      grid-template-rows: auto 1fr;
+      grid-template-areas:
+        'nav header'
+        'nav content';
+    }
+
+    @include desktop {
+      grid-template-columns: $sidebar-wide 1fr;
+    }
+  }
+
+  .header {
+    grid-area: header;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    min-height: $header-height;
+    padding: 0 1rem;
+    background: var(--color-surface);
+    border-bottom: 3px solid var(--space-accent);
+  }
+
+  .space-name {
+    font-weight: 700;
+  }
+
+  .content {
+    grid-area: content;
+    // Abajo dejamos espacio para que la barra fija no tape el contenido
+    padding: 1rem 1rem calc(#{$nav-height} + env(safe-area-inset-bottom) + 1rem);
+
+    @include tablet {
+      padding: 2rem;
+    }
+  }
+
+  .title {
+    margin-bottom: 1rem;
+    font-size: 1.5rem;
+  }
+</style>

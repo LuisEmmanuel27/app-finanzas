@@ -7,3 +7,7 @@
 @mixin desktop {
   @media (min-width: $bp-desktop) { @content; }
 }
+
+@mixin tablet-only {
+  @media (min-width: $bp-tablet) and (max-width: #{$bp-desktop - 1px}) { @content; }
+}
