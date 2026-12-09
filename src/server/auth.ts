@@ -9,6 +9,7 @@ import {
   ALLOWED_EMAILS,
 } from 'astro:env/server';
 import { db } from './db/client';
+import { ensurePersonalSpace } from './services/spaces';
 import * as schema from './db/schema';
 
 export const allowedEmails = new Set(
@@ -40,6 +41,10 @@ export const auth = betterAuth({
           }
           return { data: user };
         },
+        // Corre justo después de guardar un usuario NUEVO.
+        after: async (user) => {
+          await ensurePersonalSpace(user.id);
+        }
       },
     },
   },

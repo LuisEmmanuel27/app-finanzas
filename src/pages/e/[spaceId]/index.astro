@@ -1,0 +1,34 @@
+---
+import Layout from '@/layouts/Layout.astro'
+import LogoutButton from '@/features/auth/LogoutButton'
+import { getMembership } from '@/server/permissions'
+
+const user = Astro.locals.user!
+const {spaceId} = Astro.params
+
+const membership = spaceId ? await getMembership(user.id, spaceId) : null
+if(!membership) {
+  // 404 y no 403: a un extraño ni siquiera le confirmamos que el espacio existe
+  return new Response('No encontrado', { status: 404 });
+}
+
+const {space, role} = membership
+---
+<Layout title={space.name}>
+  <main class="home">
+    <h1>{space.name}</h1>
+    <p>Hi, {user.name} · {space.type} · {role} · {space.periodType} period</p>
+    <LogoutButton />
+  </main>
+</Layout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .home {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+    @include tablet { padding: 2rem; }
+  }
+</style>

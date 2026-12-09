@@ -1,25 +1,12 @@
 ---
-import Layout from '@/layouts/Layout.astro';
-import LogoutButton from '@/features/auth/LogoutButton';
+import { ensurePersonalSpace } from '@/server/services/spaces';
 
 // El middleware garantiza que aquí siempre hay usuario
 const user = Astro.locals.user!;
+
+// Tu cuenta ya existía antes de este paso, así que el hook "after" no corrió para ti.
+// ensurePersonalSpace lo crea si falta. Después, cuando haya selector de espacios (Fase 4),
+// aquí se recordará el último espacio usado.
+const spaceId = await ensurePersonalSpace(user.id);
+return Astro.redirect(`/e/${spaceId}`);
 ---
-<Layout title="Inicio">
-  <main class="home">
-    <h1>Hola, {user.name}</h1>
-    <p>{user.email}</p>
-    <LogoutButton client:load />
-  </main>
-</Layout>
-
-<style lang="scss">
-  @use '@/styles/abstracts' as *;
-
-  .home {
-    display: grid;
-    gap: 1rem;
-    padding: 1rem;
-    @include tablet { padding: 2rem; }
-  }
-</style>
