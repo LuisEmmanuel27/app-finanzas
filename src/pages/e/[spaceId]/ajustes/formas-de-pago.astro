@@ -1,0 +1,217 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import AppLayout from '@/layouts/AppLayout.astro';
+import { formatCents } from '@/lib/money';
+import { listPaymentMethods } from '@/server/services/payment-methods';
+
+const user = Astro.locals.user!;
+const space = Astro.locals.space!;
+
+const created = Astro.getActionResult(actions.paymentMethods.create);
+const archived = Astro.getActionResult(actions.paymentMethods.archive);
+
+// Éxito: redirigimos (patrón POST → Redirect → GET) para que recargar
+// la página no vuelva a enviar el formulario.
+if ((created && !created.error) || (archived && !archived.error)) {
+  return Astro.redirect(Astro.url.pathname);
+}
+
+// Error de validación: mostramos mensajes y regresamos lo que escribió
+let errors: Record<string, string[] | undefined> = {};
+let values: Record<string, string> = {};
+if (created?.error && isInputError(created.error)) {
+  errors = created.error.fields;
+  values = Object.fromEntries(await Astro.request.formData()) as Record<string, string>;
+}
+const generalError =
+  (created?.error && !isInputError(created.error)) || archived?.error
+    ? 'No se pudo guardar. Intenta de nuevo.'
+    : null;
+
+const methods = await listPaymentMethods(user.id, space.id);
+
+const typeLabels = { efectivo: 'Efectivo', tdc: 'Tarjeta de crédito', ahorro: 'Ahorro' };
+const isTdc = values.type === 'tdc';
+---
+<AppLayout title="Formas de pago">
+  <a class="back" href={`/e/${space.id}/ajustes`}>← Ajustes</a>
+
+  {generalError && <p class="error">{generalError}</p>}
+
+  <ul class="list">
+    {methods.length === 0 && <li class="empty">Aún no hay formas de pago.</li>}
+    {
+      methods.map((m) => (
+        <li class="item">
+          <div>
+            <strong>{m.name}</strong>
+            <p class="muted">
+              {typeLabels[m.type]}
+              {m.type === 'tdc' && ` · corte día ${m.cutDay} · pago día ${m.dueDay}`}
+              {m.creditLimitCents != null && ` · límite ${formatCents(m.creditLimitCents)}`}
+            </p>
+          </div>
+          <form method="POST" action={actions.paymentMethods.archive}>
+            <input type="hidden" name="spaceId" value={space.id} />
+            <input type="hidden" name="id" value={m.id} />
+            <button class="link-button" type="submit">Archivar</button>
+          </form>
+        </li>
+      ))
+    }
+  </ul>
+
+  <h2>Nueva forma de pago</h2>
+
+  <form method="POST" action={actions.paymentMethods.create} class="form">
+    <input type="hidden" name="spaceId" value={space.id} />
+
+    <label class="field">
+      <span>Nombre</span>
+      <input name="name" required maxlength="60" placeholder="TDC Stori" value={values.name} />
+      {errors.name && <small class="error">{errors.name[0]}</small>}
+    </label>
+
+    <fieldset class="field">
+      <legend>Tipo</legend>
+      <label class="option">
+        <input type="radio" name="type" value="efectivo" checked={!isTdc} /> Efectivo
+      </label>
+      <label class="option">
+        <input type="radio" name="type" value="tdc" checked={isTdc} /> Tarjeta de crédito
+      </label>
+    </fieldset>
+
+    <!-- Solo se muestran si eliges TDC (ver :has() en los estilos) -->
+    <div class="tdc-fields">
+      <label class="field">
+        <span>Día de corte</span>
+        <input name="cutDay" type="number" inputmode="numeric" min="1" max="31" value={values.cutDay} />
+        {errors.cutDay && <small class="error">{errors.cutDay[0]}</small>}
+      </label>
+      <label class="field">
+        <span>Día límite de pago</span>
+        <input name="dueDay" type="number" inputmode="numeric" min="1" max="31" value={values.dueDay} />
+        {errors.dueDay && <small class="error">{errors.dueDay[0]}</small>}
+      </label>
+      <label class="field">
+        <span>Límite de crédito (opcional)</span>
+        <input name="creditLimit" inputmode="decimal" placeholder="$0.00" value={values.creditLimit} />
+        {errors.creditLimit && <small class="error">{errors.creditLimit[0]}</small>}
+      </label>
+    </div>
+
+    <label class="field">
+      <span>Tope ideal de gasto por periodo (opcional)</span>
+      <input name="idealCap" inputmode="decimal" placeholder="$0.00" value={values.idealCap} />
+      {errors.idealCap && <small class="error">{errors.idealCap[0]}</small>}
+    </label>
+
+    <button class="button" type="submit">Agregar</button>
+  </form>
+</AppLayout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .back {
+    display: inline-block;
+    margin-bottom: 1rem;
+    color: var(--color-muted);
+  }
+
+  .list {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 2rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+  }
+
+  .muted,
+  .empty {
+    color: var(--color-muted);
+    font-size: 0.875rem;
+  }
+
+  h2 {
+    margin-bottom: 1rem;
+    font-size: 1.125rem;
+  }
+
+  .form {
+    display: grid;
+    gap: 1rem;
+    max-width: 28rem;
+  }
+
+  .field {
+    display: grid;
+    gap: 0.25rem;
+    border: none;
+    padding: 0;
+
+    input:not([type='radio']) {
+      min-height: $touch-min;
+      padding: 0 0.75rem;
+      border: 1px solid var(--color-border);
+      border-radius: $radius;
+      background: var(--color-surface);
+    }
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: $touch-min;
+  }
+
+  // Ocultos por defecto...
+  .tdc-fields {
+    display: none;
+    gap: 1rem;
+  }
+
+  // ...y visibles si el radio "tdc" está marcado. Sin JavaScript.
+  .form:has(input[value='tdc']:checked) .tdc-fields {
+    display: grid;
+  }
+
+  .error {
+    color: var(--color-expense);
+  }
+
+  .button {
+    min-height: $touch-min;
+    border: none;
+    border-radius: $radius;
+    background: var(--color-primary);
+    color: #fff;
+    font-weight: 600;
+
+    @include tablet {
+      justify-self: start;
+      padding: 0 1.5rem;
+    }
+  }
+
+  .link-button {
+    min-height: $touch-min;
+    border: none;
+    background: none;
+    color: var(--color-expense);
+    cursor: pointer;
+  }
+</style>

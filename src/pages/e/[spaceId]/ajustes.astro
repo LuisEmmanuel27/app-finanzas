@@ -6,6 +6,10 @@ const user = Astro.locals.user!;
 const role = Astro.locals.role!;
 ---
 <AppLayout title="Ajustes">
+  <nav class="settings">
+    <a href={`/e/${Astro.locals.space!.id}/ajustes/formas-de-pago`}>Formas de pago</a>
+  </nav>
+  
   <section class="account">
     <p>{user.name}</p>
     <p class="muted">{user.email} · {role === 'owner' ? 'dueño' : 'miembro'}</p>

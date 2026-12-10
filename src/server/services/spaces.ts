@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/server/db/client';
-import { space, spaceMember } from '@/server/db/schema';
+import { paymentMethod, space, spaceMember } from '@/server/db/schema';
 
 /**
  * Devuelve el id del espacio personal del usuario y lo crea si no existe.
@@ -21,6 +21,7 @@ export async function ensurePersonalSpace(userId: string): Promise<string> {
   await db.transaction(async (tx) => {
     await tx.insert(space).values({ id, name: 'Personal', type: 'personal', ownerId: userId });
     await tx.insert(spaceMember).values({ spaceId: id, userId, role: 'owner' });
+    await tx.insert(paymentMethod).values({ spaceId: id, ownerUserId: userId, name: 'Efectivo', type: 'efectivo' });
   });
 
   return id;
