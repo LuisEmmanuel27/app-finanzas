@@ -1,10 +1,16 @@
 import { defineConfig } from 'drizzle-kit';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 
-// drizzle-kit corre fuera de Astro, así que cargamos .env nosotros (Node 22 lo trae integrado).
-// Si no hay .env (por ejemplo en un servidor), las variables vienen del entorno.
-try {
-  process.loadEnvFile(process.env.DRIZZLE_ENV ?? '.env');
-} catch {}
+const envFile = process.env.DRIZZLE_ENV;
+if(envFile) {
+  Object.assign(process.env, parseEnv(readFileSync(envFile, 'utf-8')));
+} else {
+  try {
+    process.loadEnvFile('.env');
+  } catch {}
+}
+console.log(`drizzle-kit -> ${process.env.TURSO_DATABASE_URL}`)
 
 export default defineConfig({
   schema: './src/server/db/schema/index.ts',

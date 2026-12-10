@@ -1,0 +1,172 @@
+import { sql } from 'drizzle-orm';
+import {
+  sqliteTable,
+  text,
+  integer,
+  index,
+  uniqueIndex,
+  check,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
+import type { Schedule } from '../../../lib/schedule';
+import { user } from './auth';
+import { space } from './spaces';
+
+const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`;
+
+// Columnas que se repiten en casi todas las tablas
+const id = () =>
+  text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+
+const timestamps = {
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(now)
+    .$onUpdate(() => new Date()),
+};
+
+const spaceId = () =>
+  text('space_id')
+    .notNull()
+    .references(() => space.id, { onDelete: 'cascade' });
+
+// ---------- Formas de pago (plan 5.2) ----------
+
+export const paymentMethod = sqliteTable(
+  'payment_method',
+  {
+    id: id(),
+    spaceId: spaceId(),
+    // Quién la creó. null = sin dueño con cuenta (ej. "TDC de mamá" en un grupo)
+    ownerUserId: text('owner_user_id').references(() => user.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    type: text('type', { enum: ['efectivo', 'tdc', 'ahorro'] }).notNull(),
+    // Solo TDC
+    cutDay: integer('cut_day'),
+    dueDay: integer('due_day'),
+    creditLimitCents: integer('credit_limit_cents'),
+    idealCapCents: integer('ideal_cap_cents'),
+    // Fase 4: compartir con mis grupos
+    shared: integer('shared', { mode: 'boolean' }).notNull().default(false),
+    archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    index('payment_method_space_idx').on(t.spaceId),
+    check('payment_method_cut_day', sql`${t.cutDay} is null or ${t.cutDay} between 1 and 31`),
+    check('payment_method_due_day', sql`${t.dueDay} is null or ${t.dueDay} between 1 and 31`),
+  ],
+);
+
+// ---------- Categorías (plan 5.4) ----------
+
+export const category = sqliteTable(
+  'category',
+  {
+    id: id(),
+    spaceId: spaceId(),
+    name: text('name').notNull(),
+    section: text('section', { enum: ['ingreso', 'gasto', 'deuda', 'ahorro'] }).notNull(),
+    isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+    sort: integer('sort').notNull().default(0),
+    archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [index('category_space_idx').on(t.spaceId)],
+);
+
+// ---------- Partidas: ingresos, gastos, deudas, ahorros (plan 7) ----------
+
+export const budgetLine = sqliteTable(
+  'budget_line',
+  {
+    id: id(),
+    spaceId: spaceId(),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => category.id),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: ['ingreso', 'gasto', 'deuda', 'ahorro', 'aportacion'] }).notNull(),
+    // JSON validado con scheduleSchema (lib/schedule.ts)
+    schedule: text('schedule', { mode: 'json' }).$type<Schedule>().notNull(),
+    status: text('status', { enum: ['activa', 'inactiva'] }).notNull().default('activa'),
+    // Para partidas que crea el sistema (ej. la aportación al grupo en Fase 4)
+    systemKey: text('system_key'),
+    ...timestamps,
+  },
+  (t) => [
+    index('budget_line_space_idx').on(t.spaceId),
+    index('budget_line_category_idx').on(t.categoryId),
+  ],
+);
+
+/** Montos con vigencia: un aumento crea una fila nueva, no edita la anterior. */
+export const budgetLineAmount = sqliteTable(
+  'budget_line_amount',
+  {
+    id: id(),
+    budgetLineId: text('budget_line_id')
+      .notNull()
+      .references(() => budgetLine.id, { onDelete: 'cascade' }),
+    amountCents: integer('amount_cents').notNull(),
+    effectiveFrom: text('effective_from').notNull(), // YYYY-MM-DD
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    // Una sola versión por partida y fecha
+    uniqueIndex('budget_line_amount_line_date').on(t.budgetLineId, t.effectiveFrom),
+    check('budget_line_amount_non_negative', sql`${t.amountCents} >= 0`),
+  ],
+);
+
+// ---------- Movimientos: el dinero real (plan 5.8) ----------
+
+export const movementTypes = [
+  'ingreso',
+  'gasto',
+  'reembolso',
+  'pago_deuda',
+  'aporte_ahorro',
+  'retiro_ahorro',
+  'pago_tarjeta',
+  'aportacion',
+] as const;
+
+export const movement = sqliteTable(
+  'movement',
+  {
+    id: id(),
+    spaceId: spaceId(),
+    date: text('date').notNull(), // YYYY-MM-DD
+    budgetLineId: text('budget_line_id')
+      .notNull()
+      .references(() => budgetLine.id),
+    // Siempre positivo; el tipo decide si suma o resta
+    amountCents: integer('amount_cents').notNull(),
+    type: text('type', { enum: movementTypes }).notNull(),
+    paymentMethodId: text('payment_method_id').references(() => paymentMethod.id),
+    description: text('description'),
+    notes: text('notes'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    // Reembolso de otro movimiento (referencia a la misma tabla)
+    refundOfId: text('refund_of_id').references((): AnySQLiteColumn => movement.id),
+    ...timestamps,
+  },
+  (t) => [
+    index('movement_space_date_idx').on(t.spaceId, t.date),
+    index('movement_budget_line_idx').on(t.budgetLineId),
+    check('movement_amount_positive', sql`${t.amountCents} > 0`),
+  ],
+);
+
+export type PaymentMethod = typeof paymentMethod.$inferSelect;
+export type Category = typeof category.$inferSelect;
+export type BudgetLine = typeof budgetLine.$inferSelect;
+export type BudgetLineAmount = typeof budgetLineAmount.$inferSelect;
+export type Movement = typeof movement.$inferSelect;
+export type MovementType = (typeof movementTypes)[number];
