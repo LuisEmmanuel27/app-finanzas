@@ -114,12 +114,6 @@ const isTdc = values.type === 'tdc';
 <style lang="scss">
   @use '@/styles/abstracts' as *;
 
-  .back {
-    display: inline-block;
-    margin-bottom: 1rem;
-    color: var(--color-muted);
-  }
-
   .list {
     display: grid;
     gap: 0.5rem;
@@ -139,7 +133,6 @@ const isTdc = values.type === 'tdc';
     border-radius: $radius;
   }
 
-  .muted,
   .empty {
     color: var(--color-muted);
     font-size: 0.875rem;
@@ -148,34 +141,6 @@ const isTdc = values.type === 'tdc';
   h2 {
     margin-bottom: 1rem;
     font-size: 1.125rem;
-  }
-
-  .form {
-    display: grid;
-    gap: 1rem;
-    max-width: 28rem;
-  }
-
-  .field {
-    display: grid;
-    gap: 0.25rem;
-    border: none;
-    padding: 0;
-
-    input:not([type='radio']) {
-      min-height: $touch-min;
-      padding: 0 0.75rem;
-      border: 1px solid var(--color-border);
-      border-radius: $radius;
-      background: var(--color-surface);
-    }
-  }
-
-  .option {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: $touch-min;
   }
 
   // Ocultos por defecto...
@@ -187,31 +152,5 @@ const isTdc = values.type === 'tdc';
   // ...y visibles si el radio "tdc" está marcado. Sin JavaScript.
   .form:has(input[value='tdc']:checked) .tdc-fields {
     display: grid;
-  }
-
-  .error {
-    color: var(--color-expense);
-  }
-
-  .button {
-    min-height: $touch-min;
-    border: none;
-    border-radius: $radius;
-    background: var(--color-primary);
-    color: #fff;
-    font-weight: 600;
-
-    @include tablet {
-      justify-self: start;
-      padding: 0 1.5rem;
-    }
-  }
-
-  .link-button {
-    min-height: $touch-min;
-    border: none;
-    background: none;
-    color: var(--color-expense);
-    cursor: pointer;
   }
 </style>

@@ -1,0 +1,184 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import AppLayout from '@/layouts/AppLayout.astro';
+import { SECTION_LABELS, SECTIONS } from '@/lib/categories';
+import { listCategories } from '@/server/services/categories';
+
+const user = Astro.locals.user!;
+const space = Astro.locals.space!;
+const isOwner = Astro.locals.role === 'owner';
+
+const results = [
+  Astro.getActionResult(actions.categories.seedDefaults),
+  Astro.getActionResult(actions.categories.create),
+  Astro.getActionResult(actions.categories.rename),
+  Astro.getActionResult(actions.categories.archive),
+];
+
+// Si alguna acción salió bien: POST -> Redirect -> GET
+if (results.some((r) => r && !r.error)) {
+  return Astro.redirect(Astro.url.pathname);
+}
+
+// Errores de validación del formulario de "nueva categoría"
+const created = results[1];
+let errors: Record<string, string[] | undefined> = {};
+let values: Record<string, string> = {};
+if (created?.error && isInputError(created.error)) {
+  errors = created.error.fields;
+  values = Object.fromEntries(await Astro.request.formData()) as Record<string, string>;
+}
+
+// Cualquier otro error (regla de negocio, permisos, rename inválido)
+const otherError = results.find((r) => r?.error && r !== created)?.error;
+const generalError = otherError
+  ? isInputError(otherError)
+    ? 'Revisa el nombre (1 a 40 caracteres).'
+    : otherError.message
+  : null;
+
+const categories = await listCategories(user.id, space.id);
+---
+<AppLayout title="Categorías">
+  <a class="back" href={`/e/${space.id}/ajustes`}>← Ajustes</a>
+
+  {generalError && <p class="error">{generalError}</p>}
+
+  {
+    categories.length === 0 && (
+      <form method="POST" action={actions.categories.seedDefaults} class="form">
+        <p class="muted">Este espacio aún no tiene categorías.</p>
+        <input type="hidden" name="spaceId" value={space.id} />
+        <button class="button" type="submit">Crear categorías sugeridas</button>
+      </form>
+    )
+  }
+
+  {
+    SECTIONS.map((section) => {
+      const items = categories.filter((c) => c.section === section);
+      if (items.length === 0) return null;
+
+      return (
+        <section class="group">
+          <h2>{SECTION_LABELS[section]}</h2>
+          <ul class="list">
+            {items.map((c) => (
+              <li>
+                <details class="item">
+                  <summary>{c.name}</summary>
+                  <div class="edit">
+                    <form method="POST" action={actions.categories.rename} class="inline">
+                      <input type="hidden" name="spaceId" value={space.id} />
+                      <input type="hidden" name="id" value={c.id} />
+                      <label class="field grow">
+                        <span class="sr-only">Nuevo nombre</span>
+                        <input name="name" value={c.name} required maxlength="40" />
+                      </label>
+                      <button class="button" type="submit">Guardar</button>
+                    </form>
+                    {isOwner && (
+                      <form method="POST" action={actions.categories.archive}>
+                        <input type="hidden" name="spaceId" value={space.id} />
+                        <input type="hidden" name="id" value={c.id} />
+                        <button class="link-button" type="submit">Archivar</button>
+                      </form>
+                    )}
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    })
+  }
+
+  <h2>Nueva categoría</h2>
+
+  <form method="POST" action={actions.categories.create} class="form">
+    <input type="hidden" name="spaceId" value={space.id} />
+
+    <label class="field">
+      <span>Nombre</span>
+      <input name="name" required maxlength="40" placeholder="Mascotas" value={values.name} />
+      {errors.name && <small class="error">{errors.name[0]}</small>}
+    </label>
+
+    <label class="field">
+      <span>Sección</span>
+      <select name="section">
+        {
+          SECTIONS.map((s) => (
+            <option value={s} selected={(values.section ?? 'gasto') === s}>
+              {SECTION_LABELS[s]}
+            </option>
+          ))
+        }
+      </select>
+      {errors.section && <small class="error">{errors.section[0]}</small>}
+    </label>
+
+    <button class="button" type="submit">Agregar</button>
+  </form>
+</AppLayout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .group {
+    margin-bottom: 1.5rem;
+  }
+
+  h2 {
+    margin-bottom: 0.5rem;
+    font-size: 1.125rem;
+  }
+
+  .list {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+
+    summary {
+      display: flex;
+      align-items: center;
+      min-height: $touch-min;
+      padding: 0 1rem;
+      cursor: pointer;
+    }
+  }
+
+  .edit {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0 1rem 1rem;
+  }
+
+  .inline {
+    display: flex;
+    gap: 0.5rem;
+    align-items: end;
+  }
+
+  .grow {
+    flex: 1;
+  }
+
+  // Oculto a la vista pero lo lee el lector de pantalla
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

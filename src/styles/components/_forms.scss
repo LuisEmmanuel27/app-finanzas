@@ -1,0 +1,69 @@
+@use '../abstracts' as *;
+
+.form {
+  display: grid;
+  gap: 1rem;
+  max-width: 28rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0;
+  border: none;
+
+  input:not([type='radio']):not([type='checkbox']),
+  select {
+    min-height: $touch-min;
+    padding: 0 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+    background: var(--color-surface);
+    color: inherit;
+  }
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: $touch-min;
+}
+
+.button {
+  min-height: $touch-min;
+  padding: 0 1.25rem;
+  border: none;
+  border-radius: $radius;
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+
+  @include tablet {
+    justify-self: start;
+  }
+}
+
+.link-button {
+  min-height: $touch-min;
+  border: none;
+  background: none;
+  color: var(--color-expense);
+  cursor: pointer;
+}
+
+.error {
+  color: var(--color-expense);
+}
+
+.muted {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: var(--color-muted);
+}
