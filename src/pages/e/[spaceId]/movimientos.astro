@@ -1,6 +1,410 @@
 ---
+import { actions, isInputError } from 'astro:actions';
 import AppLayout from '@/layouts/AppLayout.astro';
+import {
+  formatDate,
+  formatPeriod,
+  getPeriod,
+  nextPeriod,
+  periodFromKey,
+  prevPeriod,
+  todayISO,
+} from '@/lib/dates';
+import { formatCents } from '@/lib/money';
+import { listBudgetLines } from '@/server/services/budget-lines';
+import { listMovements } from '@/server/services/movements';
+import { listPaymentMethods } from '@/server/services/payment-methods';
+
+const user = Astro.locals.user!;
+const space = Astro.locals.space!;
+const role = Astro.locals.role!;
+const periodType = space.periodType;
+const today = todayISO();
+const base = `/e/${space.id}/movimientos`;
+
+// Periodo de la URL (?periodo=2026-12-Q1); si no viene o es inválido, el actual
+const period =
+  periodFromKey(Astro.url.searchParams.get('periodo'), periodType) ?? getPeriod(today, periodType);
+const prev = prevPeriod(period, periodType);
+const next = nextPeriod(period, periodType);
+const here = `${base}?periodo=${period.key}`;
+
+const created = Astro.getActionResult(actions.movements.create);
+const removed = Astro.getActionResult(actions.movements.remove);
+
+if (created && !created.error) {
+  // Te llevamos al periodo donde quedó el movimiento
+  return Astro.redirect(`${base}?periodo=${getPeriod(created.data.date, periodType).key}`);
+}
+if (removed && !removed.error) {
+  return Astro.redirect(here);
+}
+
+let errors: Record<string, string[] | undefined> = {};
+let values: Record<string, string> = {};
+if (created?.error && isInputError(created.error)) {
+  errors = created.error.fields;
+  values = Object.fromEntries(await Astro.request.formData()) as Record<string, string>;
+}
+const generalError = [created, removed].find((r) => r?.error && !isInputError(r.error))?.error
+  ?.message;
+
+// La hoja se abre con ?nuevo=1, o si hubo error al guardar
+const showSheet = Astro.url.searchParams.has('nuevo') || Boolean(created?.error);
+
+const [movements, lines, methods] = await Promise.all([
+  listMovements(user.id, space.id, period.start, period.end),
+  listBudgetLines(user.id, space.id),
+  listPaymentMethods(user.id, space.id),
+]);
+
+const incomeLines = lines.filter((l) => l.status === 'activa' && l.kind === 'ingreso');
+const expenseLines = lines.filter((l) => l.status === 'activa' && l.kind === 'gasto');
+const canRegister = incomeLines.length + expenseLines.length > 0 && methods.length > 0;
+const defaultMethodId = values.paymentMethodId ?? methods.find((m) => m.type === 'efectivo')?.id;
+
+const sum = (type: string) =>
+  movements.filter((m) => m.type === type).reduce((total, m) => total + m.amountCents, 0);
+const totalIncome = sum('ingreso');
+const totalExpense = sum('gasto');
+const balance = totalIncome - totalExpense;
 ---
 <AppLayout title="Movimientos">
-  <p>Aquí irá la lista de movimientos (Fase 1).</p>
+  <nav class="period" aria-label="Periodo">
+    <a href={`${base}?periodo=${prev.key}`} aria-label="Periodo anterior">‹</a>
+    <strong>{formatPeriod(period, periodType)}</strong>
+    <a href={`${base}?periodo=${next.key}`} aria-label="Periodo siguiente">›</a>
+  </nav>
+
+  <div class="totals">
+    <div><span class="muted">Ingresos</span><strong class="num income">{formatCents(totalIncome)}</strong></div>
+    <div><span class="muted">Gastos</span><strong class="num expense">{formatCents(totalExpense)}</strong></div>
+    <div><span class="muted">Balance</span><strong class:list={['num', balance < 0 ? 'expense' : 'income']}>{formatCents(balance)}</strong></div>
+  </div>
+
+  {generalError && !showSheet && <p class="error">{generalError}</p>}
+
+  <a class="button register" href={`${here}&nuevo=1`}>+ Registrar</a>
+
+  {movements.length === 0 && <p class="muted">No hay movimientos en este periodo.</p>}
+
+  <ul class="list">
+    {
+      movements.map((m) => (
+        <li>
+          <details class="item">
+            <summary>
+              <span>
+                <strong>{m.lineName}</strong>
+                <small class="muted">
+                  {formatDate(m.date)}
+                  {m.paymentMethodName && ` · ${m.paymentMethodName}`}
+                  {m.description && ` · ${m.description}`}
+                </small>
+              </span>
+              <span class:list={['num', m.type === 'ingreso' ? 'income' : 'expense']}>
+                {m.type === 'ingreso' ? '+' : '−'}{formatCents(m.amountCents)}
+              </span>
+            </summary>
+            <div class="detail">
+              {m.notes && <p>{m.notes}</p>}
+              {(m.createdBy === user.id || role === 'owner') && (
+                <form method="POST" action={`${actions.movements.remove}&periodo=${period.key}`}>
+                  <input type="hidden" name="spaceId" value={space.id} />
+                  <input type="hidden" name="id" value={m.id} />
+                  <button class="link-button" type="submit">Borrar movimiento</button>
+                </form>
+              )}
+            </div>
+          </details>
+        </li>
+      ))
+    }
+  </ul>
+
+  {
+    showSheet && (
+      <div class="sheet-layer">
+        <a class="backdrop" href={here} aria-label="Cerrar" />
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+          <header class="sheet-header">
+            <h2 id="sheet-title">Registrar movimiento</h2>
+            <a class="close" href={here} aria-label="Cerrar">✕</a>
+          </header>
+
+          {generalError && <p class="error">{generalError}</p>}
+
+          {canRegister ? (
+            <form
+              method="POST"
+              action={`${actions.movements.create}&periodo=${period.key}`}
+              class="form"
+            >
+              <input type="hidden" name="spaceId" value={space.id} />
+
+              <label class="field">
+                <span>Monto</span>
+                <input
+                  class="amount-input"
+                  name="amount"
+                  inputmode="decimal"
+                  placeholder="$0.00"
+                  required
+                  autofocus
+                  value={values.amount}
+                />
+                {errors.amount && <small class="error">{errors.amount[0]}</small>}
+              </label>
+
+              <label class="field">
+                <span>Concepto</span>
+                <select name="budgetLineId" required>
+                  <option value="">Elige…</option>
+                  {expenseLines.length > 0 && (
+                    <optgroup label="Gastos">
+                      {expenseLines.map((l) => (
+                        <option value={l.id} selected={values.budgetLineId === l.id}>{l.name}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {incomeLines.length > 0 && (
+                    <optgroup label="Ingresos">
+                      {incomeLines.map((l) => (
+                        <option value={l.id} selected={values.budgetLineId === l.id}>{l.name}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                {errors.budgetLineId && <small class="error">{errors.budgetLineId[0]}</small>}
+              </label>
+
+              <label class="field">
+                <span>Forma de pago</span>
+                <select name="paymentMethodId" required>
+                  {methods.map((m) => (
+                    <option value={m.id} selected={defaultMethodId === m.id}>{m.name}</option>
+                  ))}
+                </select>
+                {errors.paymentMethodId && <small class="error">{errors.paymentMethodId[0]}</small>}
+              </label>
+
+              <label class="field">
+                <span>Fecha</span>
+                <input name="date" type="date" required value={values.date ?? today} />
+                {errors.date && <small class="error">{errors.date[0]}</small>}
+              </label>
+
+              <label class="field">
+                <span>Descripción (opcional)</span>
+                <input name="description" maxlength="100" placeholder="Recibo de diciembre" value={values.description} />
+                {errors.description && <small class="error">{errors.description[0]}</small>}
+              </label>
+
+              <details>
+                <summary class="muted">Notas</summary>
+                <label class="field">
+                  <span class="sr-only">Notas</span>
+                  <textarea name="notes" rows="3" maxlength="500">{values.notes}</textarea>
+                </label>
+              </details>
+
+              <button class="button" type="submit">Guardar</button>
+            </form>
+          ) : (
+            <p class="muted">
+              Para registrar necesitas al menos un <a href={`/e/${space.id}/conceptos`}>concepto activo</a> y
+              una <a href={`/e/${space.id}/ajustes/formas-de-pago`}>forma de pago</a>.
+            </p>
+          )}
+        </section>
+      </div>
+    )
+  }
 </AppLayout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .period {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+
+    a {
+      display: grid;
+      place-items: center;
+      width: $touch-min;
+      height: $touch-min;
+      border-radius: 50%;
+      color: var(--color-text);
+      font-size: 1.5rem;
+      text-decoration: none;
+    }
+  }
+
+  .totals {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+
+    div {
+      display: grid;
+      padding: 0.75rem;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: $radius;
+    }
+
+    strong {
+      font-size: 0.95rem;
+
+      @include tablet {
+        font-size: 1.25rem;
+      }
+    }
+  }
+
+  .income {
+    color: var(--color-income);
+  }
+
+  .expense {
+    color: var(--color-expense);
+  }
+
+  .register {
+    display: inline-grid;
+    place-items: center;
+    margin-bottom: 1rem;
+    text-decoration: none;
+  }
+
+  .list {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+
+    summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: $touch-min;
+      padding: 0.5rem 1rem;
+      cursor: pointer;
+      list-style: none; // quita el triángulo
+    }
+
+    summary span:first-child {
+      display: grid;
+    }
+  }
+
+  .detail {
+    padding: 0 1rem 0.75rem;
+  }
+
+  // ---------- Hoja inferior / modal ----------
+
+  .sheet-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 50; // por encima de la barra de navegación (20)
+    display: flex;
+    align-items: flex-end;
+
+    @include tablet {
+      align-items: center;
+      justify-content: center;
+    }
+  }
+
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  .sheet {
+    position: relative;
+    width: 100%;
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    background: var(--color-surface);
+    border-radius: 1rem 1rem 0 0;
+    animation: slide-up 0.2s ease-out;
+
+    @include tablet {
+      width: min(32rem, 90vw);
+      border-radius: $radius;
+      animation: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+
+    .form {
+      max-width: none;
+    }
+  }
+
+  @keyframes slide-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+
+    h2 {
+      font-size: 1.125rem;
+    }
+  }
+
+  .close {
+    display: grid;
+    place-items: center;
+    width: $touch-min;
+    height: $touch-min;
+    color: var(--color-muted);
+    text-decoration: none;
+  }
+
+  .amount-input {
+    font-size: 1.5rem;
+    font-weight: 600;
+  }
+
+  textarea {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+    font: inherit;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

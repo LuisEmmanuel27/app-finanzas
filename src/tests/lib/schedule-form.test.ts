@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { describeSchedule, scheduleFromForm } from '@/lib/schedule-form';
-import { occurrences, type Schedule } from '../schedule';
+import { occurrences, type Schedule } from '../../lib/schedule';
 
 describe('scheduleFromForm', () => {
   it('convierte cada frecuencia', () => {

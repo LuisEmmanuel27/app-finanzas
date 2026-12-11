@@ -76,3 +76,46 @@ export function addYears(date: string, years: number): string {
   const { year, month, day } = parseISO(date);
   return toISO(year + years, month, day);
 }
+
+/** El periodo anterior */
+export function prevPeriod(period: Period, type: PeriodType): Period {
+  const { year, month, day } = parseISO(period.start);
+
+  if(day > 1) return getPeriod(toISO(year, month, day - 1), type);
+
+  return month === 1
+    ? getPeriod(toISO(year - 1, 12, 31), type)
+    : getPeriod(toISO(year, month - 1, daysInMonth(year, month - 1)), type);
+}
+
+/** Lee una clave de periodo de la URL ("2026-12-Q1" o "2026-12"). null si no es válida. */
+export function periodFromKey(key: string | null | undefined, type: PeriodType): Period | null {
+  const match = /^(\d{4})-(\d{2})(?:-Q([12]))?$/.exec(key ?? '');
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const half = match[3];
+
+  if(month < 1 || month > 12) return null;
+
+  if(type === 'mensual') return half ? null : getPeriod(toISO(year, month, 1), type);
+  if(!half) return null;
+  
+  return getPeriod(toISO(year, month, half === '1' ? 1 : 16), type);
+}
+
+const monthYearFormatter = new Intl.DateTimeFormat('es-MX', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC'
+})
+
+/** "1-15 diciembre de 2026" o "diciembre de 2026" */
+export function formatPeriod(period: Period, type: PeriodType): string {
+  const start = parseISO(period.start);
+  const end = parseISO(period.end);
+  const monthYear = monthYearFormatter.format(new Date(Date.UTC(start.year, start.month - 1, 1)));
+
+  return type === 'mensual' ? monthYear : `${start.day}-${end.day} ${monthYear}`;
+}
