@@ -6,7 +6,7 @@ const user = Astro.locals.user!;
 const role = Astro.locals.role!;
 ---
 <AppLayout title="Ajustes">
-  <nav class="settings">
+  <nav class="settings" style="display: grid; gap: 0.5rem; margin-bottom: 1rem;">
     <a href={`/e/${Astro.locals.space!.id}/ajustes/formas-de-pago`}>Formas de pago</a>
     <a href={`/e/${Astro.locals.space!.id}/ajustes/categorias`}>Categorías</a>
     <a href={`/e/${Astro.locals.space!.id}/conceptos`}>Conceptos</a>
