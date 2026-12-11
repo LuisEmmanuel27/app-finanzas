@@ -1,7 +1,7 @@
 import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
 import { FREQUENCIES, scheduleFromForm } from '@/lib/schedule-form';
-import { createBudgetLine } from '@/server/services/budget-lines';
+import { createBudgetLine, deleteBudgetLine, deleteBudgetLineAmount, setBudgetLineAmount, setBudgetLineStatus } from '@/server/services/budget-lines';
 import { money, requireUser, run } from './shared';
 
 export const budgetLines = {
@@ -50,6 +50,64 @@ export const budgetLines = {
           effectiveFrom: input.effectiveFrom,
         }),
       );
+    },
+  }),
+
+  setAmount: defineAction({
+    accept: 'form',
+    input: z
+      .object({
+        spaceId: z.string().min(1),
+        id: z.string().min(1),
+        amount: money,
+        effectiveFrom: z
+          .string({ error: 'Elige la fecha' })
+          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha no válida'),
+      })
+      .superRefine((data, ctx) => {
+        if (data.amount == null) {
+          ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Indica el monto' });
+        }
+      }),
+    handler: async ({ spaceId, id, amount, effectiveFrom }, ctx) => {
+      const user = requireUser(ctx.locals);
+      await run(() => setBudgetLineAmount(user.id, spaceId, id, amount ?? 0, effectiveFrom));
+    },
+  }),
+
+  deleteAmount: defineAction({
+    accept: 'form',
+    input: z.object({ spaceId: z.string().min(1), id: z.string().min(1), amountId: z.string().min(1) }),
+    handler: async ({ spaceId, id, amountId }, ctx) => {
+      const user = requireUser(ctx.locals);
+      await run(() => deleteBudgetLineAmount(user.id, spaceId, id, amountId));
+    },
+  }),
+
+  setStatus: defineAction({
+    accept: 'form',
+    input: z.object({
+      spaceId: z.string().min(1),
+      id: z.string().min(1),
+      status: z.enum(['activa', 'inactiva']),
+    }),
+    handler: async ({ spaceId, id, status }, ctx) => {
+      const user = requireUser(ctx.locals);
+      await run(() => setBudgetLineStatus(user.id, spaceId, id, status));
+    },
+  }),
+
+  remove: defineAction({
+    accept: 'form',
+    input: z.object({
+      spaceId: z.string().min(1),
+      id: z.string().min(1),
+      // Checkbox: marcada = true, sin marcar = false
+      confirm: z.boolean().refine((v) => v, 'Marca la casilla para confirmar'),
+    }),
+    handler: async ({ spaceId, id }, ctx) => {
+      const user = requireUser(ctx.locals);
+      await run(() => deleteBudgetLine(user.id, spaceId, id));
     },
   }),
 };

@@ -57,3 +57,22 @@ export function nextPeriod(period: Period, type: PeriodType): Period {
     ? getPeriod(toISO(year + 1, 1, 1), type)
     : getPeriod(toISO(year, month + 1, 1), type);
 }
+
+const dateFormatter = new Intl.DateTimeFormat('es-MX', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC'
+})
+
+/** '2026-03-01' -> '1 mar 2026' */
+export function formatDate(date: string): string {
+  const {year, month, day} = parseISO(date);
+  return dateFormatter.format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/** La misma fecha N años después (solo para usar como límite de un rango). */
+export function addYears(date: string, years: number): string {
+  const { year, month, day } = parseISO(date);
+  return toISO(year + years, month, day);
+}

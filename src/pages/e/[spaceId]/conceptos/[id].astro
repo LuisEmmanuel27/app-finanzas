@@ -1,0 +1,240 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import AppLayout from '@/layouts/AppLayout.astro';
+import { addYears, formatDate, todayISO } from '@/lib/dates';
+import { formatCents } from '@/lib/money';
+import { amountAt, project } from '@/lib/schedule';
+import { describeSchedule } from '@/lib/schedule-form';
+import { ForbiddenError } from '@/server/permissions';
+import { getBudgetLine } from '@/server/services/budget-lines';
+
+const user = Astro.locals.user!;
+const space = Astro.locals.space!;
+const isOwner = Astro.locals.role === 'owner';
+const listUrl = `/e/${space.id}/conceptos`;
+
+const setAmount = Astro.getActionResult(actions.budgetLines.setAmount);
+const deleteAmount = Astro.getActionResult(actions.budgetLines.deleteAmount);
+const setStatus = Astro.getActionResult(actions.budgetLines.setStatus);
+const remove = Astro.getActionResult(actions.budgetLines.remove);
+
+if (remove && !remove.error) return Astro.redirect(listUrl);
+if ([setAmount, deleteAmount, setStatus].some((r) => r && !r.error)) {
+  return Astro.redirect(Astro.url.pathname);
+}
+
+// Errores
+let amountErrors: Record<string, string[] | undefined> = {};
+let values: Record<string, string> = {};
+if (setAmount?.error && isInputError(setAmount.error)) {
+  amountErrors = setAmount.error.fields;
+  values = Object.fromEntries(await Astro.request.formData()) as Record<string, string>;
+}
+const removeError =
+  remove?.error && (isInputError(remove.error) ? remove.error.fields.confirm?.[0] : remove.error.message);
+const otherError = [deleteAmount, setStatus].find((r) => r?.error)?.error?.message;
+
+// El concepto (404 si no existe o es de otro espacio)
+let line;
+try {
+  line = await getBudgetLine(user.id, space.id, Astro.params.id!);
+} catch (error) {
+  if (error instanceof ForbiddenError) return new Response('No encontrado', { status: 404 });
+  throw error;
+}
+
+const today = todayISO();
+const current = amountAt(line.amounts, today);
+const nextDates =
+  line.status === 'activa' ? project(line.schedule, line.amounts, today, addYears(today, 1)).slice(0, 3) : [];
+const isActive = line.status === 'activa';
+// Los montos vienen del más nuevo al más viejo: el primero que ya empezó es el vigente
+const currentVersionId = line.amounts.find((a) => a.effectiveFrom <= today)?.id;
+---
+<AppLayout title={line.name}>
+  <a class="back" href={listUrl}>← Conceptos</a>
+
+  {otherError && <p class="error">{otherError}</p>}
+
+  <section class="card">
+    <p class="muted">{line.categoryName} · {describeSchedule(line.schedule)}</p>
+    <p class="amount num">{current ? formatCents(current) : 'Sin monto vigente'}</p>
+    {!isActive && <p class="badge">Inactivo: no se proyecta en el presupuesto</p>}
+
+    {
+      nextDates.length > 0 && (
+        <>
+          <h2>Próximas fechas</h2>
+          <ul class="plain">
+            {nextDates.map((o) => (
+              <li>
+                {formatDate(o.date)} · <span class="num">{formatCents(o.amountCents)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+  </section>
+
+  <section>
+    <h2>Cambiar monto</h2>
+    <p class="muted">
+      El nuevo monto aplica desde la fecha que elijas. Lo anterior a esa fecha no cambia.
+    </p>
+    <form method="POST" action={actions.budgetLines.setAmount} class="form">
+      <input type="hidden" name="spaceId" value={space.id} />
+      <input type="hidden" name="id" value={line.id} />
+      <label class="field">
+        <span>Nuevo monto</span>
+        <input name="amount" inputmode="decimal" placeholder="$0.00" required value={values.amount} />
+        {amountErrors.amount && <small class="error">{amountErrors.amount[0]}</small>}
+      </label>
+      <label class="field">
+        <span>A partir de</span>
+        <input name="effectiveFrom" type="date" required value={values.effectiveFrom ?? today} />
+        {amountErrors.effectiveFrom && <small class="error">{amountErrors.effectiveFrom[0]}</small>}
+      </label>
+      <button class="button" type="submit">Guardar monto</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Historial de montos</h2>
+    {line.amounts.length === 0 && <p class="muted">Sin montos registrados.</p>}
+    <ul class="list">
+      {
+        line.amounts.map((a) => (
+          <li class="item">
+            <span>
+              Desde {formatDate(a.effectiveFrom)}
+              {a.id === currentVersionId && <small class="muted"> · vigente</small>}
+            </span>
+            <span class="row">
+              <strong class="num">{formatCents(a.amountCents)}</strong>
+              <form method="POST" action={actions.budgetLines.deleteAmount}>
+                <input type="hidden" name="spaceId" value={space.id} />
+                <input type="hidden" name="id" value={line.id} />
+                <input type="hidden" name="amountId" value={a.id} />
+                <button class="link-button" type="submit" aria-label={`Quitar monto desde ${formatDate(a.effectiveFrom)}`}>
+                  Quitar
+                </button>
+              </form>
+            </span>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2>Estado</h2>
+    <form method="POST" action={actions.budgetLines.setStatus}>
+      <input type="hidden" name="spaceId" value={space.id} />
+      <input type="hidden" name="id" value={line.id} />
+      <input type="hidden" name="status" value={isActive ? 'inactiva' : 'activa'} />
+      <button class="button secondary" type="submit">
+        {isActive ? 'Desactivar' : 'Reactivar'}
+      </button>
+    </form>
+  </section>
+
+  {
+    isOwner && (
+      <section class="danger">
+        <h2>Borrar</h2>
+        {line.movementCount > 0 ? (
+          <p class="muted">
+            Tiene {line.movementCount} movimiento(s). Para conservar el historial, desactívalo en lugar de borrarlo.
+          </p>
+        ) : (
+          <form method="POST" action={actions.budgetLines.remove} class="form">
+            <input type="hidden" name="spaceId" value={space.id} />
+            <input type="hidden" name="id" value={line.id} />
+            <label class="option">
+              <input type="checkbox" name="confirm" />
+              Sí, borrar "{line.name}" y su historial de montos. No se puede deshacer.
+            </label>
+            {removeError && <small class="error">{removeError}</small>}
+            <button class="button danger-button" type="submit">Borrar definitivamente</button>
+          </form>
+        )}
+      </section>
+    )
+  }
+</AppLayout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  section {
+    margin-bottom: 2rem;
+  }
+
+  h2 {
+    margin-bottom: 0.5rem;
+    font-size: 1.125rem;
+  }
+
+  .card {
+    padding: 1rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+  }
+
+  .amount {
+    margin: 0.25rem 0 1rem;
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+
+  .badge {
+    margin-bottom: 1rem;
+    color: var(--color-warning);
+    font-weight: 600;
+  }
+
+  .plain {
+    padding-left: 1.25rem;
+  }
+
+  .list {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 1rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .secondary {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
+  }
+
+  .danger {
+    padding-top: 1rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .danger-button {
+    background: var(--color-expense);
+  }
+</style>

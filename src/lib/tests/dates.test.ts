@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysInMonth, getPeriod, nextPeriod } from '@/lib/dates';
+import { daysInMonth, getPeriod, nextPeriod, formatDate } from '@/lib/dates';
 
 describe('daysInMonth', () => {
   it('maneja febrero normal y bisiesto', () => {
@@ -33,3 +33,10 @@ describe('nextPeriod', () => {
     expect(nextPeriod(getPeriod('2026-12-05', 'mensual'), 'mensual').key).toBe('2027-01');
   });
 });
+
+describe('formatDate', () => {
+  it('formatea en español sin moverse de día', () => {
+    expect(formatDate('2026-03-01')).toBe('1 mar 2026');
+    expect(formatDate('2026-12-31')).toBe('31 dic 2026');
+  })
+})

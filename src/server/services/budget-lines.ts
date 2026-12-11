@@ -1,7 +1,7 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, count, desc } from 'drizzle-orm';
 import { scheduleSchema, type Schedule } from '@/lib/schedule';
 import { db } from '@/server/db/client';
-import { budgetLine, budgetLineAmount, category } from '@/server/db/schema';
+import { budgetLine, budgetLineAmount, category, movement } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
 
@@ -93,4 +93,108 @@ export async function createBudgetLine(
   });
 
   return id;
+}
+
+/** Busca la partida dentro del espacio; si no está, es "no encontrada". */
+async function findLine(spaceId: string, id: string) {
+  const [found] = await db
+    .select()
+    .from(budgetLine)
+    .where(and(eq(budgetLine.id, id), eq(budgetLine.spaceId, spaceId)))
+    .limit(1);
+
+  if (!found) throw new ForbiddenError('Concepto no encontrado');
+  return found;
+}
+
+/** Detalle: partida + nombre de su categoría + historial de montos + cuántos movimientos tiene. */
+export async function getBudgetLine(userId: string, spaceId: string, id: string) {
+  await requireMember(userId, spaceId);
+
+  const [row] = await db
+    .select({ line: budgetLine, categoryName: category.name })
+    .from(budgetLine)
+    .innerJoin(category, eq(category.id, budgetLine.categoryId))
+    .where(and(eq(budgetLine.id, id), eq(budgetLine.spaceId, spaceId)))
+    .limit(1);
+
+  if (!row) throw new ForbiddenError('Concepto no encontrado');
+
+  const [amounts, [{ total }]] = await Promise.all([
+    db
+      .select()
+      .from(budgetLineAmount)
+      .where(eq(budgetLineAmount.budgetLineId, id))
+      .orderBy(desc(budgetLineAmount.effectiveFrom)),
+    db.select({ total: count() }).from(movement).where(eq(movement.budgetLineId, id)),
+  ]);
+
+  return { ...row.line, categoryName: row.categoryName, amounts, movementCount: total };
+}
+
+/**
+ * Nuevo monto a partir de una fecha. Si ya había una versión en esa misma fecha,
+ * se reemplaza (así se corrige un error de captura).
+ */
+export async function setBudgetLineAmount(
+  userId: string,
+  spaceId: string,
+  id: string,
+  amountCents: number,
+  effectiveFrom: string,
+) {
+  await requireMember(userId, spaceId);
+  await findLine(spaceId, id);
+
+  await db
+    .insert(budgetLineAmount)
+    .values({ budgetLineId: id, amountCents, effectiveFrom })
+    .onConflictDoUpdate({
+      target: [budgetLineAmount.budgetLineId, budgetLineAmount.effectiveFrom],
+      set: { amountCents },
+    });
+}
+
+export async function deleteBudgetLineAmount(
+  userId: string,
+  spaceId: string,
+  id: string,
+  amountId: string,
+) {
+  await requireMember(userId, spaceId);
+  await findLine(spaceId, id);
+
+  await db
+    .delete(budgetLineAmount)
+    .where(and(eq(budgetLineAmount.id, amountId), eq(budgetLineAmount.budgetLineId, id)));
+}
+
+export async function setBudgetLineStatus(
+  userId: string,
+  spaceId: string,
+  id: string,
+  status: 'activa' | 'inactiva',
+) {
+  await requireMember(userId, spaceId);
+  await findLine(spaceId, id);
+  await db.update(budgetLine).set({ status }).where(eq(budgetLine.id, id));
+}
+
+/** Borrado definitivo: solo dueño del espacio y solo si no tiene movimientos. */
+export async function deleteBudgetLine(userId: string, spaceId: string, id: string) {
+  const { role } = await requireMember(userId, spaceId);
+  if (role !== 'owner') throw new ForbiddenError('Solo el dueño del espacio puede borrar conceptos');
+  await findLine(spaceId, id);
+
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(movement)
+    .where(eq(movement.budgetLineId, id));
+
+  if (total > 0) {
+    throw new RuleError('Este concepto ya tiene movimientos; mejor desactívalo para conservar el historial.');
+  }
+
+  // Sus montos se borran solos por el onDelete: 'cascade' de budget_line_amount
+  await db.delete(budgetLine).where(eq(budgetLine.id, id));
 }
