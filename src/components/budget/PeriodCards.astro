@@ -1,0 +1,141 @@
+---
+import type { CellStatus, LineRow, PeriodSummary } from '@/lib/budget';
+import { formatCents } from '@/lib/money';
+
+interface Props {
+  summary: PeriodSummary;
+  base: string; // /e/<spaceId>
+}
+
+const { summary, base } = Astro.props;
+
+const STATUS_LABELS: Record<CellStatus, string> = {
+  sin_presupuesto: 'No toca este periodo',
+  ok: 'En orden',
+  cerca: 'Cerca del tope',
+  excedido: 'Excedido',
+  pendiente: 'Pendiente',
+  cumplido: 'Cumplido',
+};
+
+/** Qué tan llena va la barra (0 a 100). */
+function percent(row: LineRow): number {
+  if (row.budgetCents === 0) return row.realCents > 0 ? 100 : 0;
+  return Math.min(100, Math.round((row.realCents * 100) / row.budgetCents));
+}
+
+/** La frase corta bajo cada concepto. */
+function note(row: LineRow): string {
+  const diff = formatCents(Math.abs(row.diffCents));
+  if (row.status === 'excedido') return `Te pasaste por ${diff}`;
+  if (row.status === 'pendiente') return `Faltan ${diff}`;
+  if (row.status === 'ok' || row.status === 'cerca') return `Quedan ${diff}`;
+  return STATUS_LABELS[row.status];
+}
+---
+{
+  summary.groups.map((group) => (
+    <section class="group">
+      <header>
+        <h2>{group.name}</h2>
+        <span class="num muted">
+          {formatCents(group.realCents)} / {formatCents(group.budgetCents)}
+        </span>
+      </header>
+      <ul>
+        {group.rows.map((row) => (
+          <li class:list={['row', `status-${row.status}`, { inactive: row.inactive }]}>
+            <a href={`${base}/conceptos/${row.id}`}>
+              <span class="line">
+                <strong>{row.name}</strong>
+                <span class="num">
+                  {formatCents(row.realCents)}
+                  <small class="muted"> de {formatCents(row.budgetCents)}</small>
+                </span>
+              </span>
+              <span class="bar" aria-hidden="true">
+                <span style={`--pct: ${percent(row)}%`} />
+              </span>
+              <small class="note">
+                {note(row)}
+                {row.inactive && ' · inactivo'}
+              </small>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))
+}
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .group {
+    margin-bottom: 1rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    h2 {
+      font-size: 1rem;
+    }
+
+    ul {
+      padding: 0;
+      list-style: none;
+    }
+  }
+
+  .row {
+    & + & {
+      border-top: 1px solid var(--color-border);
+    }
+
+    a {
+      display: grid;
+      gap: 0.25rem;
+      min-height: $touch-min;
+      padding: 0.75rem 1rem;
+      color: inherit;
+      text-decoration: none;
+    }
+  }
+
+  .inactive {
+    opacity: 0.6;
+  }
+
+  .line {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--color-border);
+    overflow: hidden;
+
+    span {
+      display: block;
+      width: var(--pct);
+      height: 100%;
+      background: var(--status-color);
+    }
+  }
+
+  .note {
+    color: var(--status-color);
+  }
+</style>

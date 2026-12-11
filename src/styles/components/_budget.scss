@@ -1,0 +1,31 @@
+// Verde/rojo para montos
+.income {
+  color: var(--color-income);
+}
+
+.expense {
+  color: var(--color-expense);
+}
+
+// Estado de un concepto en el periodo: cada clase solo define --status-color
+// y cada componente decide dónde usarlo (barra, texto, celda)
+.status-ok,
+.status-pendiente {
+  --status-color: var(--color-primary);
+}
+
+.status-cerca {
+  --status-color: var(--color-warning);
+}
+
+.status-excedido {
+  --status-color: var(--color-expense);
+}
+
+.status-cumplido {
+  --status-color: var(--color-income);
+}
+
+.status-sin_presupuesto {
+  --status-color: var(--color-muted);
+}

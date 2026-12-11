@@ -199,3 +199,83 @@ export function buildPeriodSummary(input: {
 
   return { period, groups, carryOverCents, income, expense, available, leftover, alerts };
 }
+
+// ---------- Varios periodos: la tabla ----------
+
+/**
+ * Calcula periodos seguidos. El sobrante real de cada uno es el saldo anterior
+ * del siguiente, así que solo hace falta el saldo anterior del primero.
+ */
+export function buildPeriodSummaries(input: {
+  periods: Period[];
+  categories: BudgetCategory[];
+  lines: BudgetLineData[];
+  movements: BudgetMovement[];
+  carryOverCents: number;
+}): PeriodSummary[] {
+  let carryOverCents = input.carryOverCents;
+  return input.periods.map((period) => {
+    const summary = buildPeriodSummary({ ...input, period, carryOverCents });
+    carryOverCents = summary.leftover.realCents;
+    return summary;
+  });
+}
+
+export interface TableRow {
+  id: string;
+  name: string;
+  inactive: boolean;
+  cells: (LineRow | null)[]; // una por periodo; null si ese periodo no la muestra
+}
+
+export interface TableGroup {
+  id: string;
+  name: string;
+  section: BudgetCategory['section'];
+  rows: TableRow[];
+  totals: { budgetCents: number; realCents: number }[]; // una por periodo
+}
+
+export interface BudgetTable {
+  summaries: PeriodSummary[];
+  incomeGroups: TableGroup[]; // arriba, antes de "Total disponible"
+  otherGroups: TableGroup[]; // gastos (y en la Fase 3, deudas y ahorros)
+}
+
+/** Junta los resúmenes de varios periodos en filas: un concepto, una fila. */
+export function buildBudgetTable(categories: BudgetCategory[], summaries: PeriodSummary[]): BudgetTable {
+  const groups: TableGroup[] = [];
+
+  for (const category of categories) {
+    const perPeriod = summaries.map((s) => s.groups.find((g) => g.id === category.id));
+    if (perPeriod.every((g) => !g)) continue;
+
+    const rows = new Map<string, TableRow>();
+    perPeriod.forEach((group, i) => {
+      for (const row of group?.rows ?? []) {
+        const tableRow = rows.get(row.id) ?? {
+          id: row.id,
+          name: row.name,
+          inactive: row.inactive,
+          cells: summaries.map(() => null),
+        };
+        tableRow.cells[i] = row;
+        rows.set(row.id, tableRow);
+      }
+    });
+
+    groups.push({
+      id: category.id,
+      name: category.name,
+      section: category.section,
+      rows: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      totals: perPeriod.map((g) => ({ budgetCents: g?.budgetCents ?? 0, realCents: g?.realCents ?? 0 })),
+    });
+  }
+
+  return {
+    summaries,
+    incomeGroups: groups.filter((g) => g.section === 'ingreso'),
+    otherGroups: groups.filter((g) => g.section !== 'ingreso'),
+  };
+}

@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildBudgetTable,
+  buildPeriodSummaries,
+  type BudgetLineData,
+  type BudgetMovement,
+} from '@/lib/budget';
+import { getPeriod, periodsFrom } from '@/lib/dates';
+import { formatCentsCompact } from '@/lib/money';
+
+const categories = [
+  { id: 'cat-ingresos', name: 'Ingresos', section: 'ingreso' as const },
+  { id: 'cat-hogar', name: 'Hogar', section: 'gasto' as const },
+  { id: 'cat-viejos', name: 'Viejos', section: 'gasto' as const },
+];
+
+const lines: BudgetLineData[] = [
+  {
+    id: 'sueldo', name: 'Sueldo', categoryId: 'cat-ingresos', kind: 'ingreso', status: 'activa',
+    schedule: { type: 'dias_del_mes', days: [15, 31] },
+    amounts: [{ amountCents: 1_000_000, effectiveFrom: '2026-01-01' }],
+  },
+  {
+    id: 'super', name: 'Súper', categoryId: 'cat-hogar', kind: 'gasto', status: 'activa',
+    schedule: { type: 'dias_del_mes', days: [1, 16] },
+    amounts: [{ amountCents: 300_000, effectiveFrom: '2026-01-01' }],
+  },
+  {
+    id: 'gym', name: 'Gimnasio', categoryId: 'cat-viejos', kind: 'gasto', status: 'inactiva',
+    schedule: { type: 'variable' }, amounts: [],
+  },
+];
+
+const mov = (budgetLineId: string, date: string, amountCents: number, type = 'gasto', pm: BudgetMovement['paymentMethodType'] = 'efectivo'): BudgetMovement =>
+  ({ budgetLineId, date, amountCents, type, paymentMethodType: pm });
+
+describe('periodsFrom', () => {
+  it('da periodos seguidos, cruzando de año', () => {
+    const keys = periodsFrom(getPeriod('2026-12-20', 'quincenal'), 3, 'quincenal').map((p) => p.key);
+    expect(keys).toEqual(['2026-12-Q2', '2027-01-Q1', '2027-01-Q2']);
+  });
+});
+
+describe('buildPeriodSummaries', () => {
+  it('el sobrante real de un periodo es el saldo anterior del siguiente', () => {
+    const periods = periodsFrom(getPeriod('2026-12-01', 'quincenal'), 3, 'quincenal');
+    const [q1, q2, q3] = buildPeriodSummaries({
+      periods, categories, lines, carryOverCents: 50_000,
+      movements: [
+        mov('sueldo', '2026-12-15', 1_000_000, 'ingreso'),
+        mov('super', '2026-12-02', 280_000),
+        mov('super', '2026-12-05', 40_000, 'gasto', 'tdc'), // no sale del efectivo
+        mov('super', '2026-12-17', 100_000),
+      ],
+    });
+    expect(q1.carryOverCents).toBe(50_000);
+    expect(q1.leftover.realCents).toBe(50_000 + 1_000_000 - 280_000);
+    expect(q2.carryOverCents).toBe(q1.leftover.realCents);
+    expect(q3.carryOverCents).toBe(q2.leftover.realCents);
+    expect(q3.carryOverCents).toBe(770_000 - 100_000);
+  });
+});
+
+describe('buildBudgetTable', () => {
+  it('una fila por concepto, una celda por periodo', () => {
+    const periods = periodsFrom(getPeriod('2026-12-01', 'quincenal'), 2, 'quincenal');
+    const summaries = buildPeriodSummaries({
+      periods, categories, lines, carryOverCents: 0,
+      // El gimnasio está inactivo: solo aparece en Q2, donde tuvo un movimiento
+      movements: [mov('gym', '2026-12-20', 50_000)],
+    });
+    const table = buildBudgetTable(categories, summaries);
+
+    expect(table.incomeGroups.map((g) => g.name)).toEqual(['Ingresos']);
+    expect(table.otherGroups.map((g) => g.name)).toEqual(['Hogar', 'Viejos']);
+
+    const viejos = table.otherGroups[1];
+    expect(viejos.rows[0].cells[0]).toBeNull();
+    expect(viejos.rows[0].cells[1]?.realCents).toBe(50_000);
+    expect(viejos.totals).toEqual([
+      { budgetCents: 0, realCents: 0 },
+      { budgetCents: 0, realCents: 50_000 },
+    ]);
+
+    const superRow = table.otherGroups[0].rows[0];
+    expect(superRow.cells.map((c) => c?.budgetCents)).toEqual([300_000, 300_000]);
+  });
+});
+
+describe('formatCentsCompact', () => {
+  it('redondea a pesos', () => {
+    expect(formatCentsCompact(1_421_850)).toBe('$14,219');
+    expect(formatCentsCompact(0)).toBe('$0');
+  });
+});

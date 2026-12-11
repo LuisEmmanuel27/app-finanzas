@@ -1,5 +1,10 @@
 import { and, asc, eq, gte, lt, lte, sql } from 'drizzle-orm';
-import { buildPeriodSummary, type BudgetLineData, type BudgetMovement } from '@/lib/budget';
+import {
+  buildBudgetTable,
+  buildPeriodSummaries,
+  type BudgetLineData,
+  type BudgetMovement,
+} from '@/lib/budget';
 import type { Period } from '@/lib/dates';
 import { db } from '@/server/db/client';
 import { budgetLine, budgetLineAmount, category, movement, paymentMethod } from '@/server/db/schema';
@@ -74,14 +79,20 @@ async function loadBudgetData(spaceId: string, start: string, end: string) {
   return { categories, lines: lineData, movements: movements satisfies BudgetMovement[] };
 }
 
-/** Resumen de un periodo: presupuesto vs. real, totales y alertas. */
-export async function getPeriodSummary(userId: string, spaceId: string, period: Period) {
+/**
+ * La tabla de varios periodos seguidos (o uno solo, para el celular).
+ * Una sola ida a la base para todo el rango.
+ */
+export async function getBudgetTable(userId: string, spaceId: string, periods: Period[]) {
   await requireMember(userId, spaceId);
 
+  const first = periods[0];
+  const last = periods[periods.length - 1];
   const [data, carryOverCents] = await Promise.all([
-    loadBudgetData(spaceId, period.start, period.end),
-    getCarryOver(spaceId, period.start),
+    loadBudgetData(spaceId, first.start, last.end),
+    getCarryOver(spaceId, first.start),
   ]);
 
-  return buildPeriodSummary({ period, carryOverCents, ...data });
+  const summaries = buildPeriodSummaries({ periods, carryOverCents, ...data });
+  return buildBudgetTable(data.categories, summaries);
 }

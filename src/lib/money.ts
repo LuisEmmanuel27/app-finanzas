@@ -24,3 +24,14 @@ export function parseMoneyToCents(input: string): number | null {
 
   return pesos * 100 + centavos
 }
+
+const compactFormatter = new Intl.NumberFormat('es-MX', {
+  style: 'currency',
+  currency: 'MXN',
+  maximumFractionDigits: 0,
+});
+
+/** 1421850 -> "$14,219" (sin centavos, para la tabla de varios periodos) */
+export function formatCentsCompact(cents: number): string {
+  return compactFormatter.format(cents / 100);
+}

@@ -40,7 +40,7 @@ const space = Astro.locals.space!;
 
     @include tablet {
       display: grid;
-      grid-template-columns: $sidebar-compact 1fr;
+      grid-template-columns: $sidebar-compact minmax(0, 1fr);
       grid-template-rows: auto 1fr;
       grid-template-areas:
         'nav header'
@@ -48,7 +48,7 @@ const space = Astro.locals.space!;
     }
 
     @include desktop {
-      grid-template-columns: $sidebar-wide 1fr;
+      grid-template-columns: $sidebar-wide minmax(0, 1fr);
     }
   }
 

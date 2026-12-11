@@ -119,3 +119,10 @@ export function formatPeriod(period: Period, type: PeriodType): string {
 
   return type === 'mensual' ? monthYear : `${start.day}-${end.day} ${monthYear}`;
 }
+
+/** `count` periodos seguidos a partir de `first` (incluido). */
+export function periodsFrom(first: Period, count: number, type: PeriodType): Period[] {
+  const periods = [first];
+  while (periods.length < count) periods.push(nextPeriod(periods[periods.length - 1], type));
+  return periods;
+}

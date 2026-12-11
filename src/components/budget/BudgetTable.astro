@@ -1,0 +1,311 @@
+---
+import type { BudgetTable, LineRow } from '@/lib/budget';
+import { parseISO, type Period, type PeriodType } from '@/lib/dates';
+import { formatCentsCompact as money } from '@/lib/money';
+
+interface Props {
+  table: BudgetTable;
+  periodType: PeriodType;
+  selectedKey: string; // el periodo elegido con las flechas, se resalta
+}
+
+const { table, periodType, selectedKey } = Astro.props;
+const { summaries, incomeGroups, otherGroups } = table;
+
+/** En tablet caben 3 periodos; del 4.º en adelante solo en escritorio. */
+const DESKTOP_FROM = 3;
+const col = (i: number) => ({ extra: i >= DESKTOP_FROM, current: summaries[i].period.key === selectedKey });
+
+const monthFormatter = new Intl.DateTimeFormat('es-MX', { month: 'short', timeZone: 'UTC' });
+
+/** "1–15 dic" o "dic 2026" */
+function shortPeriod(period: Period): string {
+  const start = parseISO(period.start);
+  const end = parseISO(period.end);
+  const month = monthFormatter.format(new Date(Date.UTC(start.year, start.month - 1, 1))).replace('.', '');
+  return periodType === 'mensual' ? `${month} ${start.year}` : `${start.day}–${end.day} ${month}`;
+}
+
+/** Diferencia "a tu favor": en gastos, lo que sobra; en ingresos, lo que llegó de más. */
+function favor(cell: LineRow): number {
+  return cell.kind === 'ingreso' ? 0 - cell.diffCents : cell.diffCents; // "0 -" evita un "-$0"
+}
+---
+<div class="scroller">
+  <table>
+    <thead>
+      <tr>
+        <th class="concept" rowspan="2" scope="col">Concepto</th>
+        {
+          summaries.map((s, i) => (
+            <th class:list={['period', col(i)]} colspan="3" scope="colgroup">
+              {shortPeriod(s.period)}
+            </th>
+          ))
+        }
+      </tr>
+      <tr>
+        {
+          summaries.map((_, i) => (
+            <>
+              <th class:list={['num', 'first', col(i)]} scope="col">Pres.</th>
+              <th class:list={['num', col(i)]} scope="col">Real</th>
+              <th class:list={['num', col(i)]} scope="col">Dif.</th>
+            </>
+          ))
+        }
+      </tr>
+    </thead>
+
+    <tbody>
+      <tr class="subtle">
+        <th class="concept" scope="row">Saldo anterior</th>
+        {
+          summaries.map((s, i) => (
+            <>
+              <td class:list={['num', 'first', col(i)]}>{money(s.carryOverCents)}</td>
+              <td class:list={['num', col(i)]}>{money(s.carryOverCents)}</td>
+              <td class:list={[col(i)]} />
+            </>
+          ))
+        }
+      </tr>
+
+      {
+        [incomeGroups, otherGroups].map((groups, block) => (
+          <>
+            {groups.map((group) => (
+              <>
+                <tr class="group">
+                  <th class="concept" scope="rowgroup">{group.name}</th>
+                  {group.totals.map((t, i) => (
+                    <>
+                      <td class:list={['num', 'first', col(i)]}>{money(t.budgetCents)}</td>
+                      <td class:list={['num', col(i)]}>{money(t.realCents)}</td>
+                      <td class:list={[col(i)]} />
+                    </>
+                  ))}
+                </tr>
+                {group.rows.map((row) => (
+                  <tr class:list={{ inactive: row.inactive }}>
+                    <th class="concept line" scope="row">{row.name}</th>
+                    {row.cells.map((cell, i) =>
+                      cell ? (
+                        <>
+                          <td class:list={['num', 'first', col(i)]}>{money(cell.budgetCents)}</td>
+                          <td class:list={['num', 'real', `status-${cell.status}`, col(i)]}>
+                            {money(cell.realCents)}
+                          </td>
+                          <td class:list={['num', { negative: favor(cell) < 0 }, col(i)]}>
+                            {cell.budgetCents === 0 && cell.realCents === 0 ? '' : money(favor(cell))}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td class:list={['muted', 'first', col(i)]}>—</td>
+                          <td class:list={['muted', col(i)]}>—</td>
+                          <td class:list={[col(i)]} />
+                        </>
+                      ),
+                    )}
+                  </tr>
+                ))}
+              </>
+            ))}
+
+            {block === 0 && (
+              <tr class="total">
+                <th class="concept" scope="row">Total disponible</th>
+                {summaries.map((s, i) => (
+                  <>
+                    <td class:list={['num', 'first', col(i)]}>{money(s.available.budgetCents)}</td>
+                    <td class:list={['num', col(i)]}>{money(s.available.realCents)}</td>
+                    <td class:list={[col(i)]} />
+                  </>
+                ))}
+              </tr>
+            )}
+          </>
+        ))
+      }
+    </tbody>
+
+    <tfoot>
+      <tr>
+        <th class="concept" scope="row">Total gastado</th>
+        {
+          summaries.map((s, i) => (
+            <>
+              <td class:list={['num', 'first', col(i)]}>{money(s.expense.budgetCents)}</td>
+              <td class:list={['num', col(i)]}>{money(s.expense.realCents)}</td>
+              <td class:list={['num', { negative: s.expense.budgetCents < s.expense.realCents }, col(i)]}>
+                {money(s.expense.budgetCents - s.expense.realCents)}
+              </td>
+            </>
+          ))
+        }
+      </tr>
+      <tr class="subtle">
+        <th class="concept" scope="row">Gastado en efectivo</th>
+        {
+          summaries.map((s, i) => (
+            <>
+              <td class:list={['first', col(i)]} />
+              <td class:list={['num', col(i)]}>{money(s.expense.cashCents)}</td>
+              <td class:list={[col(i)]} />
+            </>
+          ))
+        }
+      </tr>
+      <tr class="total">
+        <th class="concept" scope="row">Sobrante</th>
+        {
+          summaries.map((s, i) => (
+            <>
+              <td class:list={['num', 'first', col(i), { negative: s.leftover.budgetCents < 0 }]}>
+                {money(s.leftover.budgetCents)}
+              </td>
+              <td class:list={['num', col(i), { negative: s.leftover.realCents < 0 }]}>
+                {money(s.leftover.realCents)}
+              </td>
+              <td class:list={[col(i)]} />
+            </>
+          ))
+        }
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+<p class="muted hint">Dif. positiva es a tu favor: en gastos, lo que te sobra; en ingresos, lo que llegó de más.</p>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  // El contenedor es el que hace scroll: así "sticky" se pega a sus bordes
+  .scroller {
+    max-height: calc(100dvh - 16rem);
+    overflow: auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+  }
+
+  table {
+    min-width: 100%;
+    border-collapse: separate; // con "collapse" los bordes de las celdas fijas se pierden al hacer scroll
+    border-spacing: 0;
+    font-size: 0.875rem;
+  }
+
+  th,
+  td {
+    padding: 0.375rem 0.625rem;
+    white-space: nowrap;
+    background: var(--color-surface); // fondo sólido: lo que pasa por debajo no se transparenta
+  }
+
+  td.num,
+  th.num {
+    text-align: right;
+  }
+
+  // Línea vertical que separa cada periodo
+  .first {
+    border-left: 1px solid var(--color-border);
+  }
+
+  // ---------- Fijos: encabezado arriba y primera columna a la izquierda ----------
+
+  thead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+
+    th {
+      font-weight: 600;
+      border-bottom: 1px solid var(--color-border);
+    }
+  }
+
+  .concept {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 9rem;
+    text-align: left;
+    border-right: 1px solid var(--color-border);
+  }
+
+  thead .concept {
+    z-index: 3; // la esquina queda encima de todo
+  }
+
+  .line {
+    padding-left: 1.25rem;
+    font-weight: 400;
+  }
+
+  // ---------- Filas ----------
+
+  .group th,
+  .group td {
+    padding-top: 0.75rem;
+    font-weight: 600;
+    background: var(--color-bg);
+  }
+
+  .total th,
+  .total td {
+    font-weight: 700;
+    border-top: 2px solid var(--color-border);
+  }
+
+  tfoot tr:first-child th,
+  tfoot tr:first-child td {
+    border-top: 2px solid var(--color-border);
+  }
+
+  .subtle {
+    color: var(--color-muted);
+  }
+
+  .inactive {
+    opacity: 0.6;
+  }
+
+  .real {
+    color: var(--status-color);
+    font-weight: 600;
+  }
+
+  .status-ok,
+  .status-pendiente,
+  .status-sin_presupuesto {
+    color: inherit;
+    font-weight: 400;
+  }
+
+  .negative {
+    color: var(--color-expense);
+  }
+
+  // El periodo elegido se resalta
+  .period.current {
+    color: var(--color-primary);
+  }
+
+  // En tablet solo los primeros 3 periodos
+  .extra {
+    display: none;
+
+    @include desktop {
+      display: table-cell;
+    }
+  }
+
+  .hint {
+    margin-top: 0.5rem;
+    font-size: 0.8rem;
+  }
+</style>
