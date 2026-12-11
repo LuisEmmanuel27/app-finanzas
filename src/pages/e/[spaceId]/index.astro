@@ -5,4 +5,5 @@ const user = Astro.locals.user!;
 ---
 <AppLayout title="Resumen">
   <p>Hola, {user.name}. Aquí irá la tabla de presupuesto vs. real (Fase 2).</p>
+  <a href={`/e/${Astro.locals.space!.id}/conceptos`}>Ver mis conceptos</a>
 </AppLayout>

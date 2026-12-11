@@ -1,0 +1,315 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import AppLayout from '@/layouts/AppLayout.astro';
+import { SECTION_LABELS } from '@/lib/categories';
+import { todayISO } from '@/lib/dates';
+import { formatCents } from '@/lib/money';
+import { amountAt } from '@/lib/schedule';
+import {
+  describeSchedule,
+  FREQUENCIES,
+  FREQUENCY_LABELS,
+  MONTHS,
+  WEEKDAYS,
+} from '@/lib/schedule-form';
+import { TEMPLATES } from '@/lib/templates';
+import { listBudgetLines } from '@/server/services/budget-lines';
+import { listCategories } from '@/server/services/categories';
+
+const user = Astro.locals.user!;
+const space = Astro.locals.space!;
+
+const created = Astro.getActionResult(actions.budgetLines.create);
+if (created && !created.error) {
+  return Astro.redirect(Astro.url.pathname);
+}
+
+let errors: Record<string, string[] | undefined> = {};
+let values: Record<string, string> = {};
+if (created?.error && isInputError(created.error)) {
+  errors = created.error.fields;
+  values = Object.fromEntries(await Astro.request.formData()) as Record<string, string>;
+}
+const generalError =
+  created?.error && !isInputError(created.error) ? created.error.message : null;
+
+// Las dos consultas a la vez
+const [categories, lines] = await Promise.all([
+  listCategories(user.id, space.id),
+  listBudgetLines(user.id, space.id),
+]);
+
+const today = todayISO();
+const sections = ['ingreso', 'gasto'] as const;
+const usableCategories = categories.filter((c) => c.section === 'ingreso' || c.section === 'gasto');
+
+// Plantillas que aún no usas
+const usedNames = new Set(lines.map((l) => l.name.toLowerCase()));
+const templates = TEMPLATES.filter((t) => !usedNames.has(t.name.toLowerCase()));
+
+// ?plantilla=luz rellena el formulario
+const template = TEMPLATES.find((t) => t.key === Astro.url.searchParams.get('plantilla'));
+if (template && !created) {
+  const cat =
+    usableCategories.find((c) => c.name === template.category) ??
+    usableCategories.find((c) => c.section === template.section);
+  values = {
+    name: template.name,
+    categoryId: cat?.id ?? '',
+    frequency: template.form.frequency,
+    day: template.form.day ?? '',
+    days: template.form.days ?? '',
+    parity: template.form.parity ?? '',
+    month: template.form.month ? String(template.form.month) : '',
+    weekday: template.form.weekday != null ? String(template.form.weekday) : '',
+  };
+}
+
+const frequency = values.frequency ?? 'mensual';
+const dayOptions = [...Array.from({ length: 31 }, (_, i) => String(i + 1)), 'fin'];
+---
+<AppLayout title="Conceptos">
+  {
+    usableCategories.length === 0 && (
+      <p class="muted">
+        Primero crea tus categorías en <a href={`/e/${space.id}/ajustes/categorias`}>Ajustes → Categorías</a>.
+      </p>
+    )
+  }
+
+  {
+    sections.map((section) => {
+      const sectionCategories = categories.filter((c) => c.section === section);
+      const hasLines = lines.some((l) => sectionCategories.some((c) => c.id === l.categoryId));
+      if (!hasLines) return null;
+
+      return (
+        <section class="group">
+          <h2>{SECTION_LABELS[section]}</h2>
+          {sectionCategories.map((c) => {
+            const items = lines.filter((l) => l.categoryId === c.id);
+            if (items.length === 0) return null;
+            return (
+              <>
+                <h3>{c.name}</h3>
+                <ul class="list">
+                  {items.map((line) => {
+                    const current = amountAt(line.amounts, today);
+                    return (
+                      <li class:list={['item', { inactive: line.status === 'inactiva' }]}>
+                        <div>
+                          <strong>{line.name}</strong>
+                          <p class="muted">{describeSchedule(line.schedule)}</p>
+                        </div>
+                        <span class="num">{current ? formatCents(current) : 'Sin monto'}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            );
+          })}
+        </section>
+      );
+    })
+  }
+
+  <h2 id="nuevo">Nuevo concepto</h2>
+
+  {
+    templates.length > 0 && (
+      <div class="templates">
+        <span class="muted">Sugerencias:</span>
+        {templates.map((t) => (
+          <a class="chip" href={`?plantilla=${t.key}#nuevo`}>{t.name}</a>
+        ))}
+      </div>
+    )
+  }
+
+  {generalError && <p class="error">{generalError}</p>}
+
+  <form method="POST" action={actions.budgetLines.create} class="form concept-form">
+    <input type="hidden" name="spaceId" value={space.id} />
+
+    <label class="field">
+      <span>Nombre</span>
+      <input name="name" required maxlength="60" placeholder="Luz" value={values.name} />
+      {errors.name && <small class="error">{errors.name[0]}</small>}
+    </label>
+
+    <label class="field">
+      <span>Categoría</span>
+      <select name="categoryId" required>
+        {
+          sections.map((section) => (
+            <optgroup label={SECTION_LABELS[section]}>
+              {usableCategories
+                .filter((c) => c.section === section)
+                .map((c) => (
+                  <option value={c.id} selected={values.categoryId === c.id}>{c.name}</option>
+                ))}
+            </optgroup>
+          ))
+        }
+      </select>
+      {errors.categoryId && <small class="error">{errors.categoryId[0]}</small>}
+    </label>
+
+    <label class="field">
+      <span>Frecuencia</span>
+      <select name="frequency">
+        {
+          FREQUENCIES.map((f) => (
+            <option value={f} selected={frequency === f}>{FREQUENCY_LABELS[f]}</option>
+          ))
+        }
+      </select>
+    </label>
+
+    <!-- Cada bloque se muestra solo con la frecuencia que lo usa (ver estilos) -->
+    <label class="field freq-field f-mensual f-bimestral f-anual">
+      <span>Día</span>
+      <select name="day">
+        {
+          dayOptions.map((d) => (
+            <option value={d} selected={values.day === d}>{d === 'fin' ? 'Fin de mes' : d}</option>
+          ))
+        }
+      </select>
+      {errors.day && <small class="error">{errors.day[0]}</small>}
+    </label>
+
+    <label class="field freq-field f-varios_dias">
+      <span>Días del mes</span>
+      <input name="days" placeholder="5, 20, fin" value={values.days} />
+      {errors.days && <small class="error">{errors.days[0]}</small>}
+    </label>
+
+    <label class="field freq-field f-bimestral">
+      <span>Meses</span>
+      <select name="parity">
+        <option value="">Elige…</option>
+        <option value="pares" selected={values.parity === 'pares'}>Pares (feb, abr, jun…)</option>
+        <option value="impares" selected={values.parity === 'impares'}>Impares (ene, mar, may…)</option>
+      </select>
+      {errors.parity && <small class="error">{errors.parity[0]}</small>}
+    </label>
+
+    <label class="field freq-field f-anual">
+      <span>Mes</span>
+      <select name="month">
+        <option value="">Elige…</option>
+        {
+          MONTHS.map((m, i) => (
+            <option value={i + 1} selected={values.month === String(i + 1)}>{m}</option>
+          ))
+        }
+      </select>
+      {errors.month && <small class="error">{errors.month[0]}</small>}
+    </label>
+
+    <label class="field freq-field f-semanal">
+      <span>Día de la semana</span>
+      <select name="weekday">
+        <option value="">Elige…</option>
+        {
+          WEEKDAYS.map((w, i) => (
+            <option value={i} selected={values.weekday === String(i)}>{w}</option>
+          ))
+        }
+      </select>
+      {errors.weekday && <small class="error">{errors.weekday[0]}</small>}
+    </label>
+
+    <label class="field">
+      <span>Monto por vez</span>
+      <input name="amount" inputmode="decimal" placeholder="$0.00" value={values.amount} />
+      <small class="muted">Opcional si la frecuencia es variable.</small>
+      {errors.amount && <small class="error">{errors.amount[0]}</small>}
+    </label>
+
+    <label class="field">
+      <span>A partir de</span>
+      <input name="effectiveFrom" type="date" required value={values.effectiveFrom ?? today} />
+      {errors.effectiveFrom && <small class="error">{errors.effectiveFrom[0]}</small>}
+    </label>
+
+    <button class="button" type="submit">Agregar</button>
+  </form>
+</AppLayout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .group {
+    margin-bottom: 1.5rem;
+  }
+
+  h2 {
+    margin-bottom: 0.75rem;
+    font-size: 1.125rem;
+  }
+
+  h3 {
+    margin: 0.75rem 0 0.5rem;
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .list {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+
+    &.inactive {
+      opacity: 0.5;
+    }
+  }
+
+  .templates {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  // Campos de frecuencia: ocultos por defecto...
+  .freq-field {
+    display: none;
+  }
+
+  // ...y se muestra cada uno según la opción elegida. @each genera una regla por frecuencia.
+  @each $freq in mensual, varios_dias, bimestral, anual, semanal {
+    .concept-form:has(select[name='frequency'] option[value='#{$freq}']:checked) .f-#{$freq} {
+      display: grid;
+    }
+  }
+</style>
