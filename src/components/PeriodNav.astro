@@ -1,5 +1,13 @@
 ---
-import { formatPeriod, nextPeriod, prevPeriod, type Period, type PeriodType } from '@/lib/dates';
+import {
+  formatPeriod,
+  getPeriod,
+  nextPeriod,
+  prevPeriod,
+  todayISO,
+  type Period,
+  type PeriodType,
+} from '@/lib/dates';
 
 interface Props {
   base: string; // a dónde apuntan las flechas, ej. /e/abc/movimientos
@@ -10,10 +18,14 @@ interface Props {
 const { base, period, periodType } = Astro.props;
 const prev = prevPeriod(period, periodType);
 const next = nextPeriod(period, periodType);
+const current = getPeriod(todayISO(), periodType);
 ---
 <nav class="period" aria-label="Periodo">
   <a href={`${base}?periodo=${prev.key}`} aria-label="Periodo anterior">‹</a>
-  <strong>{formatPeriod(period, periodType)}</strong>
+  <span class="label">
+    <strong>{formatPeriod(period, periodType)}</strong>
+    {period.key !== current.key && <a class="today" href={`${base}?periodo=${current.key}`}>Hoy</a>}
+  </span>
   <a href={`${base}?periodo=${next.key}`} aria-label="Periodo siguiente">›</a>
 </nav>
 
@@ -27,7 +39,7 @@ const next = nextPeriod(period, periodType);
     gap: 0.5rem;
     margin-bottom: 1rem;
 
-    a {
+    > a {
       display: grid;
       place-items: center;
       width: $touch-min;
@@ -37,5 +49,15 @@ const next = nextPeriod(period, periodType);
       font-size: 1.5rem;
       text-decoration: none;
     }
+  }
+
+  .label {
+    display: grid;
+    justify-items: center;
+  }
+
+  .today {
+    font-size: 0.85rem;
+    color: var(--color-primary);
   }
 </style>

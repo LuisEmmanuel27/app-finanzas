@@ -115,3 +115,32 @@ describe('ajustes por periodo', () => {
     expect(row(q2, 'super')).toMatchObject({ budgetCents: 300_000, overridden: false });
   });
 });
+
+describe('alertas "cerca" y gasto por tarjeta', () => {
+  it('avisa al 80% y suma lo de cada TDC', () => {
+    const [q1] = buildPeriodSummaries({
+      periods: [getPeriod('2026-12-01', 'quincenal')],
+      categories,
+      lines,
+      carryOverCents: 1_000_000,
+      movements: [
+        { ...mov('super', '2026-12-02', 150_000, 'gasto', 'tdc'), paymentMethodName: 'Stori' },
+        { ...mov('super', '2026-12-03', 50_000, 'gasto', 'tdc'), paymentMethodName: 'Nu' },
+        { ...mov('super', '2026-12-04', 50_000, 'gasto', 'tdc'), paymentMethodName: 'Stori' },
+      ],
+    });
+    // Súper: $2,500 de $3,000 = 83%
+    expect(q1.alerts).toEqual([
+      {
+        kind: 'cerca',
+        level: 'warning',
+        lineId: 'super',
+        message: 'Súper: llevas 83% ($2,500.00 de $3,000.00)',
+      },
+    ]);
+    expect(q1.byCard).toEqual([
+      { name: 'Stori', cents: 200_000 },
+      { name: 'Nu', cents: 50_000 },
+    ]);
+  });
+});

@@ -34,7 +34,7 @@ const isEmpty = table.incomeGroups.length + table.otherGroups.length === 0;
       </div>
     ) : (
       <>
-        <PeriodTotals summary={summary} />
+        <PeriodTotals summary={summary} base={base} />
 
         <div class="cards-view">
           <PeriodCards summary={summary} base={base} />

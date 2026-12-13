@@ -27,6 +27,7 @@ export interface BudgetMovement {
   type: string; // 'ingreso' | 'gasto' | 'reembolso' | ...
   amountCents: number;
   paymentMethodType: 'efectivo' | 'tdc' | 'ahorro' | null;
+  paymentMethodName?: string | null; // para el gasto por tarjeta (2E)
 }
 
 // ---------- Salidas ----------
@@ -56,8 +57,10 @@ export interface CategoryGroup {
 }
 
 export interface BudgetAlert {
-  kind: 'excedido' | 'sobregiro';
+  kind: 'sobregiro' | 'negativo' | 'excedido' | 'cerca';
+  level: 'danger' | 'warning';
   message: string;
+  lineId?: string; // si la alerta es de un concepto, para enlazar a su detalle
 }
 
 export interface PeriodSummary {
@@ -69,6 +72,7 @@ export interface PeriodSummary {
   available: { budgetCents: number; realCents: number }; // saldo anterior + ingresos
   leftover: { budgetCents: number; realCents: number }; // lo que sobra
   alerts: BudgetAlert[];
+  byCard: { name: string; cents: number }[]; // gasto con cada TDC en el periodo
 }
 
 // ---------- Reglas ----------
@@ -202,22 +206,57 @@ export function buildPeriodSummary(input: {
     realCents: available.realCents - expense.cashCents,
   };
 
-  // 4. Alertas (nunca bloquean nada, solo avisan)
-  const alerts: BudgetAlert[] = ofKind('gasto')
-    .filter((r) => r.status === 'excedido')
-    .map((r) => ({
-      kind: 'excedido' as const,
-      message: `${r.name}: ${formatCents(r.realCents)} de ${formatCents(r.budgetCents)} presupuestados`,
-    }));
+  // 4. Alertas (nunca bloquean nada, solo avisan). Primero las graves.
+  const alerts: BudgetAlert[] = [];
 
   if (leftover.budgetCents < 0) {
-    alerts.unshift({
+    alerts.push({
       kind: 'sobregiro',
+      level: 'danger',
       message: `Lo presupuestado supera lo disponible por ${formatCents(-leftover.budgetCents)}`,
     });
   }
 
-  return { period, groups, carryOverCents, income, expense, available, leftover, alerts };
+  if (leftover.realCents < 0) {
+    alerts.push({
+      kind: 'negativo',
+      level: 'danger',
+      message: `Gastaste ${formatCents(-leftover.realCents)} más del efectivo que tenías`,
+    });
+  }
+
+  for (const r of ofKind('gasto').filter((r) => r.status === 'excedido')) {
+    alerts.push({
+      kind: 'excedido',
+      level: 'danger',
+      lineId: r.id,
+      message: `${r.name}: ${formatCents(r.realCents)} de ${formatCents(r.budgetCents)} presupuestados`,
+    });
+  }
+
+  for (const r of ofKind('gasto').filter((r) => r.status === 'cerca')) {
+    const percent = Math.floor((r.realCents * 100) / r.budgetCents);
+    alerts.push({
+      kind: 'cerca',
+      level: 'warning',
+      lineId: r.id,
+      message: `${r.name}: llevas ${percent}% (${formatCents(r.realCents)} de ${formatCents(r.budgetCents)})`,
+    });
+  }
+
+  // 5. Gasto por tarjeta de crédito (de mayor a menor)
+  const cards = new Map<string, number>();
+  for (const m of movements) {
+    if (!expenseLineIds.has(m.budgetLineId) || m.paymentMethodType !== 'tdc') continue;
+    const name = m.paymentMethodName ?? 'Tarjeta';
+    cards.set(name, (cards.get(name) ?? 0) + realContribution(m));
+  }
+  const byCard = [...cards]
+    .map(([name, cents]) => ({ name, cents }))
+    .filter((c) => c.cents !== 0)
+    .sort((a, b) => b.cents - a.cents);
+
+  return { period, groups, carryOverCents, income, expense, available, leftover, alerts, byCard };
 }
 
 // ---------- Varios periodos: la tabla ----------

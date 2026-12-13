@@ -4,9 +4,11 @@ import { formatCents } from '@/lib/money';
 
 interface Props {
   summary: PeriodSummary;
+  base: string; // /e/<spaceId>, para enlazar cada alerta a su concepto
 }
 
-const { carryOverCents, income, expense, available, leftover, alerts } = Astro.props.summary;
+const { summary, base } = Astro.props;
+const { period, carryOverCents, income, expense, available, leftover, alerts, byCard } = summary;
 const creditCents = expense.realCents - expense.cashCents;
 ---
 <section class="totals" aria-label="Totales del periodo">
@@ -37,8 +39,13 @@ const creditCents = expense.realCents - expense.cashCents;
     creditCents > 0 && (
       <>
         <br />
-        Incluye <span class="num">{formatCents(creditCents)}</span> con tarjeta de crédito: no sale
-        de tu efectivo hasta que la pagues.
+        Con tarjeta de crédito:{' '}
+        {byCard.map((c, i) => (
+          <>
+            {i > 0 && ' · '}
+            {c.name} <span class="num">{formatCents(c.cents)}</span>
+          </>
+        ))}. No sale de tu efectivo hasta que la pagues.
       </>
     )
   }
@@ -48,7 +55,13 @@ const creditCents = expense.realCents - expense.cashCents;
   alerts.length > 0 && (
     <ul class="alerts" role="status">
       {alerts.map((a) => (
-        <li class={a.kind}>{a.message}</li>
+        <li class={a.level}>
+          {a.lineId ? (
+            <a href={`${base}/conceptos/${a.lineId}/detalle?periodo=${period.key}`}>{a.message}</a>
+          ) : (
+            a.message
+          )}
+        </li>
       ))}
     </ul>
   )
@@ -98,13 +111,22 @@ const creditCents = expense.realCents - expense.cashCents;
 
     li {
       padding: 0.5rem 0.75rem;
-      border-left: 4px solid var(--color-expense);
+      border-left: 4px solid var(--alert-color);
       border-radius: $radius;
       background: var(--color-surface);
     }
 
-    .sobregiro {
+    a {
+      color: inherit;
+    }
+
+    .danger {
+      --alert-color: var(--color-expense);
       font-weight: 600;
+    }
+
+    .warning {
+      --alert-color: var(--color-warning);
     }
   }
 </style>

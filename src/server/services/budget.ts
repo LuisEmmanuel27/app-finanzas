@@ -70,6 +70,7 @@ async function loadBudgetData(spaceId: string, start: string, end: string) {
         type: movement.type,
         amountCents: movement.amountCents,
         paymentMethodType: paymentMethod.type,
+        paymentMethodName: paymentMethod.name,
       })
       .from(movement)
       .leftJoin(paymentMethod, eq(paymentMethod.id, movement.paymentMethodId))

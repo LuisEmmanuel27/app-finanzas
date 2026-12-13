@@ -87,8 +87,13 @@ describe('buildPeriodSummary', () => {
       carryOverCents: 0,
       movements: [mov('luz', '2026-12-15', 95_000)],
     });
-    expect(s.alerts.map((a) => a.kind)).toEqual(['sobregiro', 'excedido']);
-    expect(s.alerts[1].message).toBe('Luz: $950.00 de $800.00 presupuestados');
+    // Sin ingresos: lo presupuestado no alcanza y el efectivo queda en negativo
+    expect(s.alerts.map((a) => a.kind)).toEqual(['sobregiro', 'negativo', 'excedido']);
+    expect(s.alerts[2]).toMatchObject({
+      level: 'danger',
+      lineId: 'luz',
+      message: 'Luz: $950.00 de $800.00 presupuestados',
+    });
   });
 
   it('un concepto inactivo no presupuesta, pero muestra su real si lo hay', () => {
