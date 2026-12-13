@@ -18,6 +18,7 @@ export interface BudgetLineData {
   status: 'activa' | 'inactiva';
   schedule: Schedule;
   amounts: AmountVersion[];
+  overrides?: { periodKey: string; amountCents: number }[]; // ajustes de un solo periodo (2D)
 }
 
 export interface BudgetMovement {
@@ -37,7 +38,9 @@ export interface LineRow {
   name: string;
   kind: BudgetLineData['kind'];
   inactive: boolean;
-  budgetCents: number;
+  scheduledCents: number; // lo que dice la frecuencia
+  overridden: boolean; // true si este periodo tiene un ajuste a mano
+  budgetCents: number; // el ajuste si lo hay, si no, lo de la frecuencia
   realCents: number;
   diffCents: number; // presupuesto - real
   status: CellStatus;
@@ -93,6 +96,38 @@ function realContribution(m: BudgetMovement): number {
 
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
 
+/**
+ * Presupuesto vs. real de UN concepto en UN periodo.
+ * `movements` puede traer de otros conceptos o periodos: aquí se filtran.
+ */
+export function buildLineRow(line: BudgetLineData, period: Period, movements: BudgetMovement[]): LineRow {
+  const inactive = line.status === 'inactiva';
+  const scheduledCents = inactive
+    ? 0
+    : sum(project(line.schedule, line.amounts, period.start, period.end).map((o) => o.amountCents));
+  // Un ajuste del periodo gana sobre la frecuencia (un inactivo no presupuesta nada)
+  const override = inactive ? undefined : line.overrides?.find((o) => o.periodKey === period.key);
+  const budgetCents = override ? override.amountCents : scheduledCents;
+  const realCents = sum(
+    movements
+      .filter((m) => m.budgetLineId === line.id && m.date >= period.start && m.date <= period.end)
+      .map(realContribution),
+  );
+
+  return {
+    id: line.id,
+    name: line.name,
+    kind: line.kind,
+    inactive,
+    scheduledCents,
+    overridden: Boolean(override),
+    budgetCents,
+    realCents,
+    diffCents: budgetCents - realCents,
+    status: lineStatus(line.kind, budgetCents, realCents),
+  };
+}
+
 // ---------- Cálculo de un periodo ----------
 
 export function buildPeriodSummary(input: {
@@ -105,31 +140,16 @@ export function buildPeriodSummary(input: {
   const { period, categories, lines, carryOverCents } = input;
   const movements = input.movements.filter((m) => m.date >= period.start && m.date <= period.end);
 
-  // 1. Una fila por concepto: presupuesto (motor) vs. real (movimientos)
+    // 1. Una fila por concepto: presupuesto (motor) vs. real (movimientos)
   const rows = new Map<string, LineRow & { categoryId: string }>();
   for (const line of lines) {
     if (line.kind !== 'ingreso' && line.kind !== 'gasto') continue; // deudas y ahorros: Fase 3
 
-    const inactive = line.status === 'inactiva';
-    const budgetCents = inactive
-      ? 0
-      : sum(project(line.schedule, line.amounts, period.start, period.end).map((o) => o.amountCents));
-    const realCents = sum(movements.filter((m) => m.budgetLineId === line.id).map(realContribution));
-
+    const row = buildLineRow(line, period, movements);
     // Un inactivo sin movimientos en el periodo no se muestra
-    if (inactive && realCents === 0) continue;
+    if (row.inactive && row.realCents === 0) continue;
 
-    rows.set(line.id, {
-      id: line.id,
-      name: line.name,
-      kind: line.kind,
-      categoryId: line.categoryId,
-      inactive,
-      budgetCents,
-      realCents,
-      diffCents: budgetCents - realCents,
-      status: lineStatus(line.kind, budgetCents, realCents),
-    });
+    rows.set(line.id, { ...row, categoryId: line.categoryId });
   }
 
   // 2. Agrupar por categoría, respetando el orden recibido

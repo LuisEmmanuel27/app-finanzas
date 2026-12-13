@@ -3,6 +3,7 @@ import { z } from 'astro/zod';
 import { FREQUENCIES, scheduleFromForm } from '@/lib/schedule-form';
 import { createBudgetLine, deleteBudgetLine, deleteBudgetLineAmount, setBudgetLineAmount, setBudgetLineStatus } from '@/server/services/budget-lines';
 import { money, requireUser, run } from './shared';
+import { deletePeriodOverride, setPeriodOverride } from '@/server/services/budget';
 
 export const budgetLines = {
   create: defineAction({
@@ -108,6 +109,39 @@ export const budgetLines = {
     handler: async ({ spaceId, id }, ctx) => {
       const user = requireUser(ctx.locals);
       await run(() => deleteBudgetLine(user.id, spaceId, id));
+    },
+  }),
+
+  setOverride: defineAction({
+    accept: 'form',
+    input: z
+      .object({
+        spaceId: z.string().min(1),
+        id: z.string().min(1),
+        periodKey: z.string().min(1),
+        amount: money,
+      })
+      .superRefine((data, ctx) => {
+        if (data.amount == null) {
+          ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Indica el monto' });
+        }
+      }),
+    handler: async ({ spaceId, id, periodKey, amount }, ctx) => {
+      const user = requireUser(ctx.locals);
+      await run(() => setPeriodOverride(user.id, spaceId, id, periodKey, amount ?? 0));
+    },
+  }),
+
+  removeOverride: defineAction({
+    accept: 'form',
+    input: z.object({
+      spaceId: z.string().min(1),
+      id: z.string().min(1),
+      periodKey: z.string().min(1),
+    }),
+    handler: async ({ spaceId, id, periodKey }, ctx) => {
+      const user = requireUser(ctx.locals);
+      await run(() => deletePeriodOverride(user.id, spaceId, id, periodKey));
     },
   }),
 };

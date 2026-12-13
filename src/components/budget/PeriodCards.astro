@@ -45,7 +45,7 @@ function note(row: LineRow): string {
       <ul>
         {group.rows.map((row) => (
           <li class:list={['row', `status-${row.status}`, { inactive: row.inactive }]}>
-            <a href={`${base}/conceptos/${row.id}`}>
+            <a href={`${base}/conceptos/${row.id}/detalle?periodo=${summary.period.key}`}>
               <span class="line">
                 <strong>{row.name}</strong>
                 <span class="num">
@@ -58,6 +58,7 @@ function note(row: LineRow): string {
               </span>
               <small class="note">
                 {note(row)}
+                {row.overridden && ' · ajustado'}
                 {row.inactive && ' · inactivo'}
               </small>
             </a>

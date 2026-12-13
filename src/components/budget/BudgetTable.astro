@@ -7,10 +7,15 @@ interface Props {
   table: BudgetTable;
   periodType: PeriodType;
   selectedKey: string; // el periodo elegido con las flechas, se resalta
+  base: string;
 }
 
-const { table, periodType, selectedKey } = Astro.props;
+const { table, periodType, selectedKey, base } = Astro.props;
 const { summaries, incomeGroups, otherGroups } = table;
+
+/** A dónde lleva tocar una celda: el detalle de ese concepto en ese periodo. */
+const cellUrl = (lineId: string, i: number) =>
+  `${base}/conceptos/${lineId}/detalle?periodo=${summaries[i].period.key}`;
 
 /** En tablet caben 3 periodos; del 4.º en adelante solo en escritorio. */
 const DESKTOP_FROM = 3;
@@ -92,9 +97,11 @@ function favor(cell: LineRow): number {
                     {row.cells.map((cell, i) =>
                       cell ? (
                         <>
-                          <td class:list={['num', 'first', col(i)]}>{money(cell.budgetCents)}</td>
+                          <td class:list={['num', 'first', col(i), { overridden: cell.overridden }]}>
+                            <a href={cellUrl(row.id, i)}>{money(cell.budgetCents)}</a>
+                          </td>
                           <td class:list={['num', 'real', `status-${cell.status}`, col(i)]}>
-                            {money(cell.realCents)}
+                            <a href={cellUrl(row.id, i)}>{money(cell.realCents)}</a>
                           </td>
                           <td class:list={['num', { negative: favor(cell) < 0 }, col(i)]}>
                             {cell.budgetCents === 0 && cell.realCents === 0 ? '' : money(favor(cell))}
@@ -177,7 +184,10 @@ function favor(cell: LineRow): number {
   </table>
 </div>
 
-<p class="muted hint">Dif. positiva es a tu favor: en gastos, lo que te sobra; en ingresos, lo que llegó de más.</p>
+<p class="muted hint">
+  Dif. positiva es a tu favor: en gastos, lo que te sobra; en ingresos, lo que llegó de más.
+  Un presupuesto <span class="overridden">subrayado</span> está ajustado a mano. Toca una cifra para ver sus movimientos.
+</p>
 
 <style lang="scss">
   @use '@/styles/abstracts' as *;
@@ -288,6 +298,25 @@ function favor(cell: LineRow): number {
 
   .negative {
     color: var(--color-expense);
+  }
+
+  // Cifras que se pueden tocar: llevan al detalle de la celda
+  td a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+    text-decoration: underline;
+    }
+  }
+
+  // Presupuesto ajustado a mano solo para ese periodo
+  .overridden,
+  .overridden a {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
   }
 
   // El periodo elegido se resalta

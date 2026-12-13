@@ -122,6 +122,29 @@ export const budgetLineAmount = sqliteTable(
   ],
 );
 
+// ---------- Ajustes de un solo periodo (plan: period_override) ----------
+
+/**
+ * Reemplaza el presupuesto calculado de una partida en UN periodo.
+ * Sirve para los variables ("esta quincena el gas: $600") o para un mes raro.
+ */
+export const periodOverride = sqliteTable(
+  'period_override',
+  {
+    id: id(),
+    budgetLineId: text('budget_line_id')
+      .notNull()
+      .references(() => budgetLine.id, { onDelete: 'cascade' }),
+    periodKey: text('period_key').notNull(), // "2026-12-Q1" o "2026-12"
+    amountCents: integer('amount_cents').notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('period_override_line_period').on(t.budgetLineId, t.periodKey),
+    check('period_override_non_negative', sql`${t.amountCents} >= 0`),
+  ],
+);
+
 // ---------- Movimientos: el dinero real (plan 5.8) ----------
 
 export const movementTypes = [
@@ -170,3 +193,4 @@ export type BudgetLine = typeof budgetLine.$inferSelect;
 export type BudgetLineAmount = typeof budgetLineAmount.$inferSelect;
 export type Movement = typeof movement.$inferSelect;
 export type MovementType = (typeof movementTypes)[number];
+export type PeriodOverride = typeof periodOverride.$inferSelect;

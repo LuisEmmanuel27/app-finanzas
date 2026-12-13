@@ -41,7 +41,7 @@ const isEmpty = table.incomeGroups.length + table.otherGroups.length === 0;
         </div>
 
         <div class="table-view">
-          <BudgetTable table={table} periodType={periodType} selectedKey={selected.key} />
+          <BudgetTable table={table} periodType={periodType} base={base} selectedKey={selected.key} />
         </div>
       </>
     )

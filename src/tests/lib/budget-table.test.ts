@@ -93,3 +93,25 @@ describe('formatCentsCompact', () => {
     expect(formatCentsCompact(0)).toBe('$0');
   });
 });
+
+describe('ajustes por periodo', () => {
+  it('el ajuste reemplaza lo de la frecuencia solo en su periodo', () => {
+    const gas: BudgetLineData = {
+      id: 'gas', name: 'Gas', categoryId: 'cat-hogar', kind: 'gasto', status: 'activa',
+      schedule: { type: 'variable' }, amounts: [],
+      overrides: [{ periodKey: '2026-12-Q2', amountCents: 60_000 }],
+    };
+    const superConAjuste: BudgetLineData = { ...lines[1], overrides: [{ periodKey: '2026-12-Q1', amountCents: 0 }] };
+    const periods = periodsFrom(getPeriod('2026-12-01', 'quincenal'), 2, 'quincenal');
+    const [q1, q2] = buildPeriodSummaries({
+      periods, categories, lines: [gas, superConAjuste], movements: [], carryOverCents: 0,
+    });
+    const row = (s: typeof q1, id: string) => s.groups.flatMap((g) => g.rows).find((r) => r.id === id)!;
+
+    expect(row(q1, 'gas')).toMatchObject({ budgetCents: 0, scheduledCents: 0, overridden: false });
+    expect(row(q2, 'gas')).toMatchObject({ budgetCents: 60_000, scheduledCents: 0, overridden: true });
+    // Un ajuste a $0 también cuenta: "este periodo no hay súper"
+    expect(row(q1, 'super')).toMatchObject({ budgetCents: 0, scheduledCents: 300_000, overridden: true });
+    expect(row(q2, 'super')).toMatchObject({ budgetCents: 300_000, overridden: false });
+  });
+});
