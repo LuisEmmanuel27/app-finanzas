@@ -1,6 +1,247 @@
 ---
+import { actions, isInputError } from 'astro:actions';
 import AppLayout from '@/layouts/AppLayout.astro';
+import { formatDate, todayISO } from '@/lib/dates';
+import { formatCents } from '@/lib/money';
+import { amountAt } from '@/lib/schedule';
+import { describeSchedule } from '@/lib/schedule-form';
+import { listCategories } from '@/server/services/categories';
+import { listSavings } from '@/server/services/savings';
+
+const user = Astro.locals.user!;
+const space = Astro.locals.space!;
+const base = `/e/${space.id}`;
+
+const moved = Astro.getActionResult(actions.savings.move);
+const goal = Astro.getActionResult(actions.savings.setGoal);
+if ([moved, goal].some((r) => r && !r.error)) return Astro.redirect(Astro.url.pathname);
+
+/** El primer mensaje de error de una action, sea de un campo o general. */
+function errorOf(result: typeof moved | typeof goal): string | undefined {
+  if (!result?.error) return undefined;
+  return isInputError(result.error)
+    ? Object.values(result.error.fields).flat()[0]
+    : result.error.message;
+}
+const error = errorOf(moved) ?? errorOf(goal);
+
+const [categories, savings] = await Promise.all([
+  listCategories(user.id, space.id),
+  listSavings(user.id, space.id),
+]);
+const savingsCategory = categories.find((c) => c.section === 'ahorro');
+const today = todayISO();
+
+/** Avance hacia la meta (0 a 100), o null si no tiene meta. */
+function progress(balanceCents: number, targetCents: number | null): number | null {
+  if (!targetCents) return null;
+  return Math.min(100, Math.max(0, Math.floor((balanceCents * 100) / targetCents)));
+}
 ---
 <AppLayout title="Deudas y ahorros">
-  <p>Aquí irán deudas y ahorros (Fase 3).</p>
+  <section class="block">
+    <header class="block-header">
+      <h2>Ahorros</h2>
+      {
+        savingsCategory && (
+          <a class="button" href={`${base}/conceptos?categoria=${savingsCategory.id}#nuevo`}>
+            + Nuevo ahorro
+          </a>
+        )
+      }
+    </header>
+
+    {error && <p class="error">{error}</p>}
+
+    {
+      savings.length === 0 && (
+        <p class="muted">
+          Aún no tienes ahorros. Un ahorro es un concepto de la categoría Ahorros: ahí pones su
+          aportación ideal y cada cuándo.
+        </p>
+      )
+    }
+
+    <ul class="plans">
+      {
+        savings.map((plan) => {
+          const percent = progress(plan.balanceCents, plan.targetCents);
+          const ideal = amountAt(plan.amounts, today);
+          return (
+            <li class:list={['plan', { inactive: plan.status === 'inactiva' }]}>
+              <div class="plan-head">
+                <strong>{plan.name}</strong>
+                <span class="num balance">{formatCents(plan.balanceCents)}</span>
+              </div>
+
+              {percent !== null && plan.targetCents ? (
+                <>
+                  <span class="bar" aria-hidden="true">
+                    <span style={`--pct: ${percent}%`} />
+                  </span>
+                  <small class="muted">
+                    {percent}% de {formatCents(plan.targetCents)}
+                    {plan.targetDate && ` · para el ${formatDate(plan.targetDate)}`}
+                    {percent >= 100 && ' · ¡Meta alcanzada!'}
+                  </small>
+                </>
+              ) : (
+                <small class="muted">Sin meta</small>
+              )}
+
+              <small class="muted">
+                {ideal ? `Aportación ideal ${formatCents(ideal)} · ` : ''}
+                {describeSchedule(plan.schedule)}
+              </small>
+
+              <details>
+                <summary>Aportar o retirar</summary>
+                <form method="POST" action={actions.savings.move} class="form">
+                  <input type="hidden" name="spaceId" value={space.id} />
+                  <input type="hidden" name="id" value={plan.id} />
+                  <div class="choice">
+                    <label class="option">
+                      <input type="radio" name="kind" value="aporte" checked /> Aportar
+                    </label>
+                    <label class="option">
+                      <input type="radio" name="kind" value="retiro" /> Retirar
+                    </label>
+                  </div>
+                  <div class="two">
+                    <label class="field">
+                      <span>Monto</span>
+                      <input name="amount" inputmode="decimal" placeholder="$0.00" required />
+                    </label>
+                    <label class="field">
+                      <span>Fecha</span>
+                      <input type="date" name="date" value={today} required />
+                    </label>
+                  </div>
+                  <button class="button" type="submit">Guardar</button>
+                </form>
+              </details>
+
+              <details>
+                <summary>Meta</summary>
+                <form method="POST" action={actions.savings.setGoal} class="form">
+                  <input type="hidden" name="spaceId" value={space.id} />
+                  <input type="hidden" name="id" value={plan.id} />
+                  <div class="two">
+                    <label class="field">
+                      <span>Monto meta</span>
+                      <input
+                        name="target"
+                        inputmode="decimal"
+                        placeholder="Opcional"
+                        value={plan.targetCents ? (plan.targetCents / 100).toFixed(2) : ''}
+                      />
+                    </label>
+                    <label class="field">
+                      <span>Para cuándo</span>
+                      <input type="date" name="targetDate" value={plan.targetDate ?? ''} />
+                    </label>
+                  </div>
+                  <small class="muted">Déjalos vacíos para quitar la meta.</small>
+                  <button class="button" type="submit">Guardar meta</button>
+                </form>
+              </details>
+
+              <a href={`${base}/conceptos/${plan.id}`}>Cambiar aportación o frecuencia</a>
+            </li>
+          );
+        })
+      }
+    </ul>
+  </section>
+
+  <section class="block">
+    <h2>Deudas</h2>
+    <p class="muted">Llegan en el siguiente paso.</p>
+  </section>
 </AppLayout>
+
+<style lang="scss">
+  @use '@/styles/abstracts' as *;
+
+  .block {
+    margin-bottom: 2rem;
+  }
+
+  .block-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .plans {
+    display: grid;
+    gap: 1rem;
+    padding: 0;
+    list-style: none;
+
+    @include desktop {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  .plan {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    padding: 1rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: $radius;
+  }
+
+  .inactive {
+    opacity: 0.6;
+  }
+
+  .plan-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .balance {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--color-income);
+  }
+
+  .bar {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--color-border);
+    overflow: hidden;
+
+    span {
+      display: block;
+      width: var(--pct);
+      height: 100%;
+      background: var(--color-income);
+    }
+  }
+
+  summary {
+    min-height: $touch-min;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    color: var(--color-primary);
+  }
+
+  .choice {
+    display: flex;
+    gap: 1rem;
+  }
+
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+</style>

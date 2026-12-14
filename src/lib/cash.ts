@@ -29,3 +29,22 @@ export function cashEffect(type: string, paymentMethodType: PaymentMethodType, a
       return 0;
   }
 }
+
+/**
+ * Cuánto cambia el SALDO DE UN AHORRO por un movimiento de ese ahorro.
+ * Aportar lo sube y retirar lo baja (en el 3G se suma pagar con el ahorro).
+ */
+export function savingEffect(type: string, amountCents: number): number {
+  if (type === 'aporte_ahorro') return amountCents;
+  if (type === 'retiro_ahorro') return -amountCents;
+  return 0;
+}
+
+/** Tipos que se muestran con signo "−" en la lista de movimientos (sale de tu bolsa). */
+export const OUTFLOW_TYPES: ReadonlySet<string> = new Set([
+  'gasto',
+  'aporte_ahorro',
+  'pago_deuda',
+  'pago_tarjeta',
+  'aportacion',
+]);

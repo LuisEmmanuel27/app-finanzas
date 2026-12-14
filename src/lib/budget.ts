@@ -70,6 +70,7 @@ export interface PeriodSummary {
   carryOverCents: number; // saldo anterior (efectivo que sobró antes de este periodo)
   income: { budgetCents: number; realCents: number };
   expense: { budgetCents: number; realCents: number; cashCents: number };
+  saving: { budgetCents: number; realCents: number }; // aportación ideal vs. aportado (neto de retiros)
   available: { budgetCents: number; realCents: number }; // saldo anterior + ingresos
   leftover: { budgetCents: number; realCents: number }; // lo que sobra
   alerts: BudgetAlert[];
@@ -84,7 +85,10 @@ export const NEAR_LIMIT_PERCENT = 80;
 export function lineStatus(kind: LineRow['kind'], budgetCents: number, realCents: number): CellStatus {
   if (budgetCents === 0) return 'sin_presupuesto';
 
-  if (kind === 'ingreso') return realCents >= budgetCents ? 'cumplido' : 'pendiente';
+    // Ingresos y ahorros: lo bueno es llegar (o pasarse)
+  if (kind === 'ingreso' || kind === 'ahorro') {
+    return realCents >= budgetCents ? 'cumplido' : 'pendiente';
+  }
 
   if (realCents > budgetCents) return 'excedido';
   // Comparación con enteros: real/budget >= 80%  <=>  real*100 >= budget*80
@@ -94,8 +98,8 @@ export function lineStatus(kind: LineRow['kind'], budgetCents: number, realCents
 
 /** Cuánto suma un movimiento al "real" de su concepto. */
 function realContribution(m: BudgetMovement): number {
-  if (m.type === 'ingreso' || m.type === 'gasto') return m.amountCents;
-  if (m.type === 'reembolso') return -m.amountCents; // Fase 3
+  if (m.type === 'ingreso' || m.type === 'gasto' || m.type === 'aporte_ahorro') return m.amountCents;
+  if (m.type === 'reembolso' || m.type === 'retiro_ahorro') return -m.amountCents;
   return 0;
 }
 
@@ -148,7 +152,7 @@ export function buildPeriodSummary(input: {
     // 1. Una fila por concepto: presupuesto (motor) vs. real (movimientos)
   const rows = new Map<string, LineRow & { categoryId: string }>();
   for (const line of lines) {
-    if (line.kind !== 'ingreso' && line.kind !== 'gasto') continue; // deudas y ahorros: Fase 3
+    if (line.kind !== 'ingreso' && line.kind !== 'gasto' && line.kind !== 'ahorro') continue; // deudas: 3C
 
     const row = buildLineRow(line, period, movements);
     // Un inactivo sin movimientos en el periodo no se muestra
@@ -190,11 +194,16 @@ export function buildPeriodSummary(input: {
     budgetCents: sum(ofKind('gasto').map((r) => r.budgetCents)),
     realCents: sum(ofKind('gasto').map((r) => r.realCents)),
     // Lo que de verdad salió de tu efectivo en gastos (sin TDC ni ahorros)
-    cashCents: -sum(
+    cashCents: 0 - sum(
       movements
         .filter((m) => expenseLineIds.has(m.budgetLineId))
         .map((m) => cashEffect(m.type, m.paymentMethodType, m.amountCents)),
     ),
+  };
+
+  const saving = {
+    budgetCents: sum(ofKind('ahorro').map((r) => r.budgetCents)),
+    realCents: sum(ofKind('ahorro').map((r) => r.realCents)),
   };
 
   const available = {
@@ -203,7 +212,8 @@ export function buildPeriodSummary(input: {
   };
 
   const leftover = {
-    budgetCents: available.budgetCents - expense.budgetCents,
+    // Lo planeado para ahorrar también sale de lo disponible
+    budgetCents: available.budgetCents - expense.budgetCents - saving.budgetCents,
     // Todo lo que movió tu efectivo en el periodo, con la regla única de cash.ts
     realCents: carryOverCents + sum(movements.map((m) => cashEffect(m.type, m.paymentMethodType, m.amountCents))),
   };
@@ -258,7 +268,7 @@ export function buildPeriodSummary(input: {
     .filter((c) => c.cents !== 0)
     .sort((a, b) => b.cents - a.cents);
 
-  return { period, groups, carryOverCents, income, expense, available, leftover, alerts, byCard };
+  return { period, groups, carryOverCents, income, expense, available, leftover, alerts, byCard, saving };
 }
 
 // ---------- Varios periodos: la tabla ----------

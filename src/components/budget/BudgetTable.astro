@@ -12,6 +12,7 @@ interface Props {
 
 const { table, periodType, selectedKey, base } = Astro.props;
 const { summaries, incomeGroups, otherGroups } = table;
+const hasSavings = otherGroups.some((g) => g.section === 'ahorro');
 
 /** A dónde lleva tocar una celda: el detalle de ese concepto en ese periodo. */
 const cellUrl = (lineId: string, i: number) =>
@@ -31,9 +32,12 @@ function shortPeriod(period: Period): string {
   return periodType === 'mensual' ? `${month} ${start.year}` : `${start.day}–${end.day} ${month}`;
 }
 
-/** Diferencia "a tu favor": en gastos, lo que sobra; en ingresos, lo que llegó de más. */
+/**
+ * Diferencia "a tu favor": en gastos, lo que sobra; en ingresos y ahorros,
+ * lo que llegó (o aportaste) de más.
+ */
 function favor(cell: LineRow): number {
-  return cell.kind === 'ingreso' ? 0 - cell.diffCents : cell.diffCents; // "0 -" evita un "-$0"
+  return cell.kind === 'gasto' ? cell.diffCents : 0 - cell.diffCents; // "0 -" evita un "-$0"
 }
 ---
 <div class="scroller">
@@ -164,6 +168,22 @@ function favor(cell: LineRow): number {
           ))
         }
       </tr>
+      {
+        hasSavings && (
+          <tr>
+            <th class="concept" scope="row">Ahorrado</th>
+            {summaries.map((s, i) => (
+              <>
+                <td class:list={['num', 'first', col(i)]}>{money(s.saving.budgetCents)}</td>
+                <td class:list={['num', col(i)]}>{money(s.saving.realCents)}</td>
+                <td class:list={['num', { negative: s.saving.realCents < s.saving.budgetCents }, col(i)]}>
+                  {money(s.saving.realCents - s.saving.budgetCents)}
+                </td>
+              </>
+            ))}
+          </tr>
+        )
+      }
       <tr class="total">
         <th class="concept" scope="row">Sobrante</th>
         {

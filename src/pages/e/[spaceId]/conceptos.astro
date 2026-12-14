@@ -40,8 +40,8 @@ const [categories, lines] = await Promise.all([
 ]);
 
 const today = todayISO();
-const sections = ['ingreso', 'gasto'] as const;
-const usableCategories = categories.filter((c) => c.section === 'ingreso' || c.section === 'gasto');
+const sections = ['ingreso', 'gasto', 'ahorro'] as const;
+const usableCategories = categories.filter((c) => c.section !== 'deuda');
 
 // Plantillas que aún no usas
 const usedNames = new Set(lines.map((l) => l.name.toLowerCase()));
@@ -63,6 +63,12 @@ if (template && !created) {
     month: template.form.month ? String(template.form.month) : '',
     weekday: template.form.weekday != null ? String(template.form.weekday) : '',
   };
+}
+
+// ?categoria=<id> preselecciona la categoría (lo usa "+ Nuevo ahorro")
+const categoryFromUrl = Astro.url.searchParams.get('categoria');
+if (categoryFromUrl && !template && !created) {
+  values = { categoryId: categoryFromUrl };
 }
 
 const frequency = values.frequency ?? 'mensual';

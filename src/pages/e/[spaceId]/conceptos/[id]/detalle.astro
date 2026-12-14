@@ -6,6 +6,7 @@ import { formatDate, formatPeriod, getPeriod, periodFromKey, todayISO } from '@/
 import { formatCents } from '@/lib/money';
 import { ForbiddenError } from '@/server/permissions';
 import { getCellDetail } from '@/server/services/budget';
+import { OUTFLOW_TYPES } from '@/lib/cash';
 
 const user = Astro.locals.user!;
 const space = Astro.locals.space!;
@@ -42,9 +43,10 @@ try {
 }
 
 const { line, row, movements } = detail;
-const isIncome = line.kind === 'ingreso';
+const BUDGET_LABELS = { ingreso: 'Esperado', gasto: 'Presupuesto', ahorro: 'Aportación ideal' } as const;
+const budgetLabel = BUDGET_LABELS[line.kind as keyof typeof BUDGET_LABELS];
 // "A tu favor", igual que en la tabla
-const favor = isIncome ? 0 - row.diffCents : row.diffCents;
+const favor = line.kind === 'gasto' ? row.diffCents : 0 - row.diffCents;
 // Para precargar el campo con el ajuste actual ("3500.00")
 const currentOverride = row.overridden ? (row.budgetCents / 100).toFixed(2) : '';
 ---
@@ -58,7 +60,7 @@ const currentOverride = row.overridden ? (row.budgetCents / 100).toFixed(2) : ''
   <section class:list={['card', `status-${row.status}`]}>
     <div class="figures">
       <div>
-        <span class="muted">{isIncome ? 'Esperado' : 'Presupuesto'}</span>
+        <span class="muted">{budgetLabel}</span>
         <strong class="num">{formatCents(row.budgetCents)}</strong>
       </div>
       <div>
@@ -140,6 +142,9 @@ const currentOverride = row.overridden ? (row.budgetCents / 100).toFixed(2) : ''
                   {m.description && ` · ${m.description}`}
                 </small>
                 <strong class="num">{m.type === 'reembolso' ? '−' : ''}{formatCents(m.amountCents)}</strong>
+                <span class:list={['num', OUTFLOW_TYPES.has(m.type) ? 'expense' : 'income']}>
+                  {OUTFLOW_TYPES.has(m.type) ? '−' : '+'}{formatCents(m.amountCents)}
+                </span>
               </span>
             </li>
           ))}

@@ -29,6 +29,13 @@
       "when": 1797183104773,
       "tag": "0003_tranquil_leper_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797281874785,
+      "tag": "0004_big_tana_nile",
+      "breakpoints": true
     }
   ]
 }

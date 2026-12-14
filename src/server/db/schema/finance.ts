@@ -122,6 +122,23 @@ export const budgetLineAmount = sqliteTable(
   ],
 );
 
+// ---------- Ahorros (plan 5.6) ----------
+
+/** Meta de un plan de ahorro. El plan en sí es una partida con kind 'ahorro'. */
+export const savingGoal = sqliteTable(
+  'saving_goal',
+  {
+    // Una meta por partida: la misma llave es la primaria
+    budgetLineId: text('budget_line_id')
+      .primaryKey()
+      .references(() => budgetLine.id, { onDelete: 'cascade' }),
+    targetCents: integer('target_cents'), // opcional: "Japón: $130,000"
+    targetDate: text('target_date'), // opcional, YYYY-MM-DD
+    ...timestamps,
+  },
+  (t) => [check('saving_goal_target_positive', sql`${t.targetCents} is null or ${t.targetCents} > 0`)],
+);
+
 // ---------- Ajustes de un solo periodo (plan: period_override) ----------
 
 /**
@@ -194,3 +211,4 @@ export type BudgetLineAmount = typeof budgetLineAmount.$inferSelect;
 export type Movement = typeof movement.$inferSelect;
 export type MovementType = (typeof movementTypes)[number];
 export type PeriodOverride = typeof periodOverride.$inferSelect;
+export type SavingGoal = typeof savingGoal.$inferSelect;

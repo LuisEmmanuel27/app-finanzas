@@ -144,3 +144,33 @@ describe('alertas "cerca" y gasto por tarjeta', () => {
     ]);
   });
 });
+
+describe('ahorros en la tabla', () => {
+  it('aportación ideal vs. aportado, y lo planeado sale del sobrante', () => {
+    const japon: BudgetLineData = {
+      id: 'japon', name: 'Japón', categoryId: 'cat-ahorros', kind: 'ahorro', status: 'activa',
+      schedule: { type: 'dias_del_mes', days: [15] },
+      amounts: [{ amountCents: 200_000, effectiveFrom: '2026-01-01' }],
+    };
+    const cats = [...categories, { id: 'cat-ahorros', name: 'Ahorros', section: 'ahorro' as const }];
+    const [q1] = buildPeriodSummaries({
+      periods: [getPeriod('2026-12-01', 'quincenal')],
+      categories: cats,
+      lines: [lines[0], japon],
+      carryOverCents: 0,
+      movements: [
+        mov('sueldo', '2026-12-15', 1_000_000, 'ingreso'),
+        mov('japon', '2026-12-15', 250_000, 'aporte_ahorro'),
+        mov('japon', '2026-12-15', 50_000, 'retiro_ahorro'),
+      ],
+    });
+    const row = q1.groups.find((g) => g.section === 'ahorro')!.rows[0];
+    expect(row).toMatchObject({ budgetCents: 200_000, realCents: 200_000, status: 'cumplido' });
+    expect(q1.saving).toEqual({ budgetCents: 200_000, realCents: 200_000 });
+    // Sobrante planeado: 10,000 de sueldo - 2,000 para Japón
+    expect(q1.leftover.budgetCents).toBe(800_000);
+    // Real: +10,000 - 2,500 aportados + 500 retirados
+    expect(q1.leftover.realCents).toBe(800_000);
+    expect(q1.expense.realCents).toBe(0); // ahorrar no es gastar
+  });
+});
