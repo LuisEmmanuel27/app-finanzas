@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { db } from '@/server/db/client';
 import { paymentMethod } from '@/server/db/schema';
 import { ForbiddenError, requireMember } from '@/server/permissions';
+import { RuleError } from '../errors';
 
 export interface PaymentMethodInput {
   name: string;
@@ -67,4 +68,22 @@ export async function archivePaymentMethod(userId: string, spaceId: string, id: 
   }
 
   await db.update(paymentMethod).set({ archived: true }).where(eq(paymentMethod.id, id));
+}
+
+/** La bolsa de efectivo del espacio (la primera que se creó y no está archivada). */
+export async function findCashMethodId(spaceId: string): Promise<string> {
+  const [cash] = await db
+    .select({ id: paymentMethod.id })
+    .from(paymentMethod)
+    .where(
+      and(
+        eq(paymentMethod.spaceId, spaceId),
+        eq(paymentMethod.type, 'efectivo'),
+        eq(paymentMethod.archived, false),
+      ),
+    )
+    .orderBy(asc(paymentMethod.createdAt))
+    .limit(1);
+  if (!cash) throw new RuleError('Necesitas una forma de pago de efectivo.');
+  return cash.id;
 }

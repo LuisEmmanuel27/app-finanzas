@@ -43,7 +43,12 @@ try {
 }
 
 const { line, row, movements } = detail;
-const BUDGET_LABELS = { ingreso: 'Esperado', gasto: 'Presupuesto', ahorro: 'Aportación ideal' } as const;
+const BUDGET_LABELS = {
+  ingreso: 'Esperado',
+  gasto: 'Presupuesto',
+  ahorro: 'Aportación ideal',
+  deuda: 'Pago programado',
+} as const;
 const budgetLabel = BUDGET_LABELS[line.kind as keyof typeof BUDGET_LABELS];
 // "A tu favor", igual que en la tabla
 const favor = line.kind === 'gasto' ? row.diffCents : 0 - row.diffCents;

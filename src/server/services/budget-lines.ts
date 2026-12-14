@@ -60,9 +60,6 @@ export async function createBudgetLine(
     .limit(1);
 
   if (!cat) throw new ForbiddenError('Categoría no encontrada');
-  if (cat.section === 'deuda') {
-    throw new RuleError('Las deudas llegan en el siguiente paso.');
-  }
 
   // Defensa extra: nunca guardamos un JSON de frecuencia sin validar
   const schedule = scheduleSchema.parse(input.schedule);

@@ -6,39 +6,166 @@ import { formatCents } from '@/lib/money';
 import { amountAt } from '@/lib/schedule';
 import { describeSchedule } from '@/lib/schedule-form';
 import { listCategories } from '@/server/services/categories';
+import { listDebts } from '@/server/services/debts';
 import { listSavings } from '@/server/services/savings';
 
 const user = Astro.locals.user!;
 const space = Astro.locals.space!;
 const base = `/e/${space.id}`;
 
-const moved = Astro.getActionResult(actions.savings.move);
-const goal = Astro.getActionResult(actions.savings.setGoal);
-if ([moved, goal].some((r) => r && !r.error)) return Astro.redirect(Astro.url.pathname);
+const results = {
+  moved: Astro.getActionResult(actions.savings.move),
+  goal: Astro.getActionResult(actions.savings.setGoal),
+  paid: Astro.getActionResult(actions.debts.pay),
+  info: Astro.getActionResult(actions.debts.setInfo),
+};
+const all = Object.values(results);
+if (all.some((r) => r && !r.error)) return Astro.redirect(Astro.url.pathname);
 
 /** El primer mensaje de error de una action, sea de un campo o general. */
-function errorOf(result: typeof moved | typeof goal): string | undefined {
+function errorOf(result: (typeof all)[number]): string | undefined {
   if (!result?.error) return undefined;
   return isInputError(result.error)
     ? Object.values(result.error.fields).flat()[0]
     : result.error.message;
 }
-const error = errorOf(moved) ?? errorOf(goal);
+// Cada sección muestra solo los errores de sus formularios
+const debtError = errorOf(results.paid) ?? errorOf(results.info);
+const savingError = errorOf(results.moved) ?? errorOf(results.goal);
 
-const [categories, savings] = await Promise.all([
+const [categories, debts, savings] = await Promise.all([
   listCategories(user.id, space.id),
+  listDebts(user.id, space.id),
   listSavings(user.id, space.id),
 ]);
+const debtsCategory = categories.find((c) => c.section === 'deuda');
 const savingsCategory = categories.find((c) => c.section === 'ahorro');
 const today = todayISO();
 
-/** Avance hacia la meta (0 a 100), o null si no tiene meta. */
-function progress(balanceCents: number, targetCents: number | null): number | null {
-  if (!targetCents) return null;
-  return Math.min(100, Math.max(0, Math.floor((balanceCents * 100) / targetCents)));
+/** Avance (0 a 100) de una cantidad contra su total, o null si no hay total. */
+function progress(cents: number, totalCents: number | null): number | null {
+  if (!totalCents) return null;
+  return Math.min(100, Math.max(0, Math.floor((cents * 100) / totalCents)));
 }
 ---
 <AppLayout title="Deudas y ahorros">
+  <section class="block">
+    <header class="block-header">
+      <h2>Deudas</h2>
+      {
+        debtsCategory && (
+          <a class="button" href={`${base}/conceptos?categoria=${debtsCategory.id}#nuevo`}>
+            + Nueva deuda
+          </a>
+        )
+      }
+    </header>
+
+    {debtError && <p class="error">{debtError}</p>}
+
+    {
+      debts.length === 0 && (
+        <p class="muted">
+          Sin deudas. Una deuda es un concepto de la categoría Deudas: ahí pones el pago ideal y
+          cada cuándo (o "variable" si pagas cuando puedes).
+        </p>
+      )
+    }
+
+    <ul class="plans">
+      {
+        debts.map((item) => {
+          const percent = progress(item.paidCents, item.totalCents);
+          const settled = item.remainingCents === 0;
+          return (
+            <li class:list={['plan', { inactive: item.status === 'inactiva' }]}>
+              <div class="plan-head">
+                <span>
+                  <strong>{item.name}</strong>
+                  {item.creditor && <small class="muted"> · {item.creditor}</small>}
+                </span>
+                {item.remainingCents !== null && (
+                  <span class:list={['num', 'balance', settled ? 'income' : 'expense']}>
+                    {formatCents(item.remainingCents)}
+                  </span>
+                )}
+              </div>
+
+              {item.totalCents !== null && percent !== null ? (
+                <>
+                  <span class="bar debt-bar" aria-hidden="true">
+                    <span style={`--pct: ${percent}%`} />
+                  </span>
+                  <small class="muted">
+                    Pagado {formatCents(item.paidCents)} de {formatCents(item.totalCents)} ({percent}%)
+                  </small>
+                  <small class="muted">
+                    {settled
+                      ? '¡Liquidada! Puedes desactivarla en su concepto.'
+                      : item.payoff
+                        ? `Al ritmo ideal terminas el ${formatDate(item.payoff.date)} (${item.payoff.payments} pagos)`
+                        : 'Pagos libres: sin fecha estimada.'}
+                  </small>
+                </>
+              ) : (
+                <small class="muted">Falta indicar cuánto debes.</small>
+              )}
+
+              {!settled && (
+                <details>
+                  <summary>Registrar pago</summary>
+                  <form method="POST" action={actions.debts.pay} class="form">
+                    <input type="hidden" name="spaceId" value={space.id} />
+                    <input type="hidden" name="id" value={item.id} />
+                    <div class="two">
+                      <label class="field">
+                        <span>Monto</span>
+                        <input name="amount" inputmode="decimal" placeholder="$0.00" required />
+                      </label>
+                      <label class="field">
+                        <span>Fecha</span>
+                        <input type="date" name="date" value={today} required />
+                      </label>
+                    </div>
+                    <button class="button" type="submit">Guardar pago</button>
+                  </form>
+                </details>
+              )}
+
+              <details open={item.totalCents === null}>
+                <summary>Datos de la deuda</summary>
+                <form method="POST" action={actions.debts.setInfo} class="form">
+                  <input type="hidden" name="spaceId" value={space.id} />
+                  <input type="hidden" name="id" value={item.id} />
+                  <div class="two">
+                    <label class="field">
+                      <span>Cuánto debes</span>
+                      <input
+                        name="total"
+                        inputmode="decimal"
+                        placeholder="$0.00"
+                        required
+                        value={item.totalCents ? (item.totalCents / 100).toFixed(2) : ''}
+                      />
+                    </label>
+                    <label class="field">
+                      <span>A quién</span>
+                      <input name="creditor" maxlength="60" placeholder="Opcional" value={item.creditor ?? ''} />
+                    </label>
+                  </div>
+                  <small class="muted">Si ya pagaste parte antes de usar la app, pon solo lo que falta.</small>
+                  <button class="button" type="submit">Guardar</button>
+                </form>
+              </details>
+
+              <a href={`${base}/conceptos/${item.id}`}>Cambiar pago ideal o frecuencia</a>
+            </li>
+          );
+        })
+      }
+    </ul>
+  </section>
+
   <section class="block">
     <header class="block-header">
       <h2>Ahorros</h2>
@@ -51,7 +178,7 @@ function progress(balanceCents: number, targetCents: number | null): number | nu
       }
     </header>
 
-    {error && <p class="error">{error}</p>}
+    {savingError && <p class="error">{savingError}</p>}
 
     {
       savings.length === 0 && (
@@ -71,7 +198,7 @@ function progress(balanceCents: number, targetCents: number | null): number | nu
             <li class:list={['plan', { inactive: plan.status === 'inactiva' }]}>
               <div class="plan-head">
                 <strong>{plan.name}</strong>
-                <span class="num balance">{formatCents(plan.balanceCents)}</span>
+                <span class="num balance income">{formatCents(plan.balanceCents)}</span>
               </div>
 
               {percent !== null && plan.targetCents ? (
@@ -154,10 +281,6 @@ function progress(balanceCents: number, targetCents: number | null): number | nu
     </ul>
   </section>
 
-  <section class="block">
-    <h2>Deudas</h2>
-    <p class="muted">Llegan en el siguiente paso.</p>
-  </section>
 </AppLayout>
 
 <style lang="scss">
@@ -209,7 +332,6 @@ function progress(balanceCents: number, targetCents: number | null): number | nu
   .balance {
     font-size: 1.25rem;
     font-weight: 700;
-    color: var(--color-income);
   }
 
   .bar {
@@ -225,6 +347,11 @@ function progress(balanceCents: number, targetCents: number | null): number | nu
       background: var(--color-income);
     }
   }
+  // En deudas la barra es lo pagado: azul, para no confundir con un ahorro
+  .debt-bar span {
+    background: var(--color-primary);
+  }
+
 
   summary {
     min-height: $touch-min;
@@ -241,7 +368,8 @@ function progress(balanceCents: number, targetCents: number | null): number | nu
 
   .two {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    // minmax(0, 1fr): que un input ancho no empuje la tarjeta fuera de la pantalla
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
   }
 </style>

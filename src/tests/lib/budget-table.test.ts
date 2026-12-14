@@ -174,3 +174,25 @@ describe('ahorros en la tabla', () => {
     expect(q1.expense.realCents).toBe(0); // ahorrar no es gastar
   });
 });
+
+describe('deudas en la tabla', () => {
+  it('pago programado vs. pagado, y lo planeado sale del sobrante', () => {
+    const prestamo: BudgetLineData = {
+      id: 'prestamo', name: 'Préstamo tío', categoryId: 'cat-deudas', kind: 'deuda', status: 'activa',
+      schedule: { type: 'dias_del_mes', days: [1] },
+      amounts: [{ amountCents: 100_000, effectiveFrom: '2026-01-01' }],
+    };
+    const cats = [...categories, { id: 'cat-deudas', name: 'Deudas', section: 'deuda' as const }];
+    const [q1] = buildPeriodSummaries({
+      periods: [getPeriod('2026-12-01', 'quincenal')],
+      categories: cats,
+      lines: [prestamo],
+      carryOverCents: 500_000,
+      movements: [mov('prestamo', '2026-12-02', 60_000, 'pago_deuda')],
+    });
+    expect(q1.groups[0].rows[0]).toMatchObject({ budgetCents: 100_000, realCents: 60_000, status: 'pendiente' });
+    expect(q1.debt).toEqual({ budgetCents: 100_000, realCents: 60_000 });
+    expect(q1.leftover).toEqual({ budgetCents: 400_000, realCents: 440_000 });
+    expect(q1.expense.realCents).toBe(0); // pagar una deuda no es un gasto nuevo
+  });
+});

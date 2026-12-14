@@ -122,6 +122,25 @@ export const budgetLineAmount = sqliteTable(
   ],
 );
 
+// ---------- Deudas (plan 5.5) ----------
+
+/** Datos de una deuda. La deuda en sí es una partida con kind 'deuda'. */
+export const debt = sqliteTable(
+  'debt',
+  {
+    budgetLineId: text('budget_line_id')
+      .primaryKey()
+      .references(() => budgetLine.id, { onDelete: 'cascade' }),
+    creditor: text('creditor'), // a quién se le debe (opcional)
+    // Lo que debes. Si ya pagaste parte antes de usar la app, pon solo lo que falta.
+    totalCents: integer('total_cents').notNull(),
+    // préstamo (3C); compra a plazos (3F); la TDC se calcula aparte (3D)
+    origin: text('origin', { enum: ['prestamo', 'plazos'] }).notNull().default('prestamo'),
+    ...timestamps,
+  },
+  (t) => [check('debt_total_positive', sql`${t.totalCents} > 0`)],
+);
+
 // ---------- Ahorros (plan 5.6) ----------
 
 /** Meta de un plan de ahorro. El plan en sí es una partida con kind 'ahorro'. */
@@ -212,3 +231,4 @@ export type Movement = typeof movement.$inferSelect;
 export type MovementType = (typeof movementTypes)[number];
 export type PeriodOverride = typeof periodOverride.$inferSelect;
 export type SavingGoal = typeof savingGoal.$inferSelect;
+export type Debt = typeof debt.$inferSelect;

@@ -127,7 +127,7 @@ async function findLine(spaceId: string, budgetLineId: string) {
     .from(budgetLine)
     .where(and(eq(budgetLine.id, budgetLineId), eq(budgetLine.spaceId, spaceId)))
     .limit(1);
-  if (!line || (line.kind !== 'ingreso' && line.kind !== 'gasto' && line.kind !== 'ahorro')) {
+  if (!line || line.kind === 'aportacion') {
     throw new ForbiddenError('Concepto no encontrado');
   }
   return line;

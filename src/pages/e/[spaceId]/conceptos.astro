@@ -40,8 +40,8 @@ const [categories, lines] = await Promise.all([
 ]);
 
 const today = todayISO();
-const sections = ['ingreso', 'gasto', 'ahorro'] as const;
-const usableCategories = categories.filter((c) => c.section !== 'deuda');
+const sections = ['ingreso', 'gasto', 'deuda', 'ahorro'] as const;
+const usableCategories = categories;
 
 // Plantillas que aún no usas
 const usedNames = new Set(lines.map((l) => l.name.toLowerCase()));

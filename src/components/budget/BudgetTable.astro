@@ -13,6 +13,7 @@ interface Props {
 const { table, periodType, selectedKey, base } = Astro.props;
 const { summaries, incomeGroups, otherGroups } = table;
 const hasSavings = otherGroups.some((g) => g.section === 'ahorro');
+const hasDebts = otherGroups.some((g) => g.section === 'deuda');
 
 /** A dónde lleva tocar una celda: el detalle de ese concepto en ese periodo. */
 const cellUrl = (lineId: string, i: number) =>
@@ -168,6 +169,22 @@ function favor(cell: LineRow): number {
           ))
         }
       </tr>
+      {
+        hasDebts && (
+          <tr>
+            <th class="concept" scope="row">Pagado a deudas</th>
+            {summaries.map((s, i) => (
+              <>
+                <td class:list={['num', 'first', col(i)]}>{money(s.debt.budgetCents)}</td>
+                <td class:list={['num', col(i)]}>{money(s.debt.realCents)}</td>
+                <td class:list={['num', { negative: s.debt.realCents < s.debt.budgetCents }, col(i)]}>
+                  {money(s.debt.realCents - s.debt.budgetCents)}
+                </td>
+              </>
+            ))}
+          </tr>
+        )
+      }
       {
         hasSavings && (
           <tr>

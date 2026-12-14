@@ -2,9 +2,10 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { savingEffect } from '@/lib/cash';
 import { formatCents } from '@/lib/money';
 import { db } from '@/server/db/client';
-import { budgetLine, budgetLineAmount, movement, paymentMethod, savingGoal } from '@/server/db/schema';
+import { budgetLine, budgetLineAmount, movement, savingGoal } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
+import { findCashMethodId } from './payment-methods';
 
 /** Saldo de cada ahorro del espacio: { budgetLineId: centavos }. */
 async function getBalances(spaceId: string): Promise<Map<string, number>> {
@@ -126,19 +127,8 @@ export async function createSavingMovement(
   }
 
   // El otro lado de la transferencia es tu efectivo
-  const [cash] = await db
-    .select({ id: paymentMethod.id })
-    .from(paymentMethod)
-    .where(
-      and(
-        eq(paymentMethod.spaceId, spaceId),
-        eq(paymentMethod.type, 'efectivo'),
-        eq(paymentMethod.archived, false),
-      ),
-    )
-    .orderBy(asc(paymentMethod.createdAt))
-    .limit(1);
-  if (!cash) throw new RuleError('Necesitas una forma de pago de efectivo.');
+  const cashId = await findCashMethodId(spaceId);
+  if (!cashId) throw new RuleError('Necesitas una forma de pago de efectivo.');
 
   await db.insert(movement).values({
     spaceId,
@@ -146,7 +136,7 @@ export async function createSavingMovement(
     budgetLineId: line.id,
     amountCents: input.amountCents,
     type: input.kind === 'aporte' ? 'aporte_ahorro' : 'retiro_ahorro',
-    paymentMethodId: cash.id,
+    paymentMethodId: cashId,
     description: input.kind === 'aporte' ? 'Aporte' : 'Retiro',
     notes: input.notes,
     createdBy: userId,
