@@ -139,6 +139,7 @@ const currentOverride = row.overridden ? (row.budgetCents / 100).toFixed(2) : ''
                   {m.paymentMethodName && ` · ${m.paymentMethodName}`}
                   {m.description && ` · ${m.description}`}
                 </small>
+                <strong class="num">{m.type === 'reembolso' ? '−' : ''}{formatCents(m.amountCents)}</strong>
               </span>
             </li>
           ))}

@@ -27,6 +27,7 @@ const here = `${base}?periodo=${period.key}`;
 
 const created = Astro.getActionResult(actions.movements.create);
 const removed = Astro.getActionResult(actions.movements.remove);
+const refunded = Astro.getActionResult(actions.movements.refund);
 
 if (created && !created.error) {
   // Te llevamos al periodo donde quedó el movimiento
@@ -35,6 +36,9 @@ if (created && !created.error) {
 if (removed && !removed.error) {
   return Astro.redirect(here);
 }
+if (refunded && !refunded.error) {
+  return Astro.redirect(`${base}?periodo=${getPeriod(refunded.data.date, periodType).key}`);
+}
 
 let errors: Record<string, string[] | undefined> = {};
 let values: Record<string, string> = {};
@@ -42,8 +46,13 @@ if (created?.error && isInputError(created.error)) {
   errors = created.error.fields;
   values = Object.fromEntries(await Astro.request.formData()) as Record<string, string>;
 }
-const generalError = [created, removed].find((r) => r?.error && !isInputError(r.error))?.error
-  ?.message;
+const refundError =
+  refunded?.error &&
+  (isInputError(refunded.error)
+    ? Object.values(refunded.error.fields).flat()[0]
+    : refunded.error.message);
+const generalError =
+  [created, removed].find((r) => r?.error && !isInputError(r.error))?.error?.message ?? refundError;
 
 // La hoja se abre con ?nuevo=1, o si hubo error al guardar
 const showSheet = Astro.url.searchParams.has('nuevo') || Boolean(created?.error);
@@ -62,7 +71,7 @@ const defaultMethodId = values.paymentMethodId ?? methods.find((m) => m.type ===
 const sum = (type: string) =>
   movements.filter((m) => m.type === type).reduce((total, m) => total + m.amountCents, 0);
 const totalIncome = sum('ingreso');
-const totalExpense = sum('gasto');
+const totalExpense = sum('gasto') - sum('reembolso');
 const balance = totalIncome - totalExpense;
 ---
 <AppLayout title="Movimientos">
@@ -94,12 +103,33 @@ const balance = totalIncome - totalExpense;
                   {m.description && ` · ${m.description}`}
                 </small>
               </span>
-              <span class:list={['num', m.type === 'ingreso' ? 'income' : 'expense']}>
-                {m.type === 'ingreso' ? '+' : '−'}{formatCents(m.amountCents)}
+              <span class:list={['num', m.type === 'gasto' ? 'expense' : 'income']}>
+                {m.type === 'gasto' ? '−' : '+'}{formatCents(m.amountCents)}
               </span>
             </summary>
             <div class="detail">
               {m.notes && <p>{m.notes}</p>}
+              {m.type === 'gasto' && (
+                <form
+                  method="POST"
+                  action={`${actions.movements.refund}&periodo=${period.key}`}
+                  class="form refund"
+                >
+                  <input type="hidden" name="spaceId" value={space.id} />
+                  <input type="hidden" name="id" value={m.id} />
+                  <div class="refund-fields">
+                    <label class="field">
+                      <span>Reembolso</span>
+                      <input name="amount" inputmode="decimal" placeholder="$0.00" required />
+                    </label>
+                    <label class="field">
+                      <span>Fecha</span>
+                      <input type="date" name="date" value={today} min={m.date} required />
+                    </label>
+                  </div>
+                  <button class="button" type="submit">Registrar reembolso</button>
+                </form>
+              )}
               {(m.createdBy === user.id || role === 'owner') && (
                 <form method="POST" action={`${actions.movements.remove}&periodo=${period.key}`}>
                   <input type="hidden" name="spaceId" value={space.id} />
@@ -371,5 +401,15 @@ const balance = totalIncome - totalExpense;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  .refund {
+    margin-bottom: 0.75rem;
+  }
+
+  .refund-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
   }
 </style>

@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, count, sum } from 'drizzle-orm';
 import { db } from '@/server/db/client';
 import { budgetLine, movement, paymentMethod } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
+import { formatCents } from '@/lib/money';
 
 /** Movimientos de un rango de fechas, con el nombre del concepto y de la forma de pago. */
 export async function listMovements(userId: string, spaceId: string, start: string, end: string) {
@@ -99,5 +100,75 @@ export async function deleteMovement(userId: string, spaceId: string, id: string
     throw new ForbiddenError('No puedes borrar un movimiento de otra persona');
   }
 
+  if (await hasRefunds(id)) {
+    throw new RuleError('Primero borra los reembolsos de este gasto.');
+  }
+
   await db.delete(movement).where(eq(movement.id, id));
+}
+
+export interface CreateRefundInput {
+  date: string;
+  amountCents: number;
+  notes: string | null;
+}
+
+/**
+ * Reembolso o devolución de un gasto: regresa dinero a la misma forma de pago.
+ * Resta del real del concepto; si fue con TDC, no toca tu efectivo (baja la deuda de la tarjeta).
+ */
+export async function createRefund(
+  userId: string,
+  spaceId: string,
+  movementId: string,
+  input: CreateRefundInput,
+) {
+  await requireMember(userId, spaceId);
+
+  const [original] = await db
+    .select()
+    .from(movement)
+    .where(and(eq(movement.id, movementId), eq(movement.spaceId, spaceId)))
+    .limit(1);
+  if (!original) throw new ForbiddenError('Movimiento no encontrado');
+  if (original.type !== 'gasto') throw new RuleError('Solo un gasto se puede reembolsar.');
+  if (input.date < original.date) {
+    throw new RuleError('El reembolso no puede ser anterior a la compra.');
+  }
+
+  // Lo que ya se reembolsó antes de este gasto
+  const [{ refunded }] = await db
+    .select({ refunded: sum(movement.amountCents).mapWith(Number) })
+    .from(movement)
+    .where(eq(movement.refundOfId, original.id));
+  const pending = original.amountCents - (refunded ?? 0);
+  if (input.amountCents > pending) {
+    throw new RuleError(
+      pending > 0
+        ? `Solo quedan ${formatCents(pending)} por reembolsar.`
+        : 'Este gasto ya se reembolsó completo.',
+    );
+  }
+
+  await db.insert(movement).values({
+    spaceId,
+    date: input.date,
+    budgetLineId: original.budgetLineId,
+    amountCents: input.amountCents,
+    type: 'reembolso',
+    paymentMethodId: original.paymentMethodId,
+    description: original.description ? `Reembolso: ${original.description}` : 'Reembolso',
+    notes: input.notes,
+    createdBy: userId,
+    refundOfId: original.id,
+  });
+}
+
+/** Un gasto con reembolsos no se puede borrar hasta borrar sus reembolsos. */
+export async function hasRefunds(movementId: string): Promise<boolean> {
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(movement)
+    .where(eq(movement.refundOfId, movementId));
+  return total > 0;
 }

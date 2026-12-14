@@ -19,29 +19,29 @@ import {
 } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
+import { cashEffect } from '@/lib/cash';
 
 /**
  * Saldo anterior: el efectivo que quedó de todo lo anterior a `before`.
- * Ingresos suman; gastos y reembolsos pagados con TDC no tocan el efectivo.
+ * SQLite agrupa por tipo de movimiento y de forma de pago (unas cuantas filas,
+ * aunque tengas años de datos) y la regla de cada grupo la pone cashEffect.
  */
 async function getCarryOver(spaceId: string, before: string): Promise<number> {
-  const [row] = await db
+  const groups = await db
     .select({
-      total: sql<number>`coalesce(sum(
-        case
-          when ${movement.type} = 'ingreso' then ${movement.amountCents}
-          when ${paymentMethod.type} = 'tdc' then 0
-          when ${movement.type} = 'gasto' then -${movement.amountCents}
-          when ${movement.type} = 'reembolso' then ${movement.amountCents}
-          else 0
-        end
-      ), 0)`,
+      type: movement.type,
+      paymentMethodType: paymentMethod.type,
+      total: sql<number>`sum(${movement.amountCents})`,
     })
     .from(movement)
     .leftJoin(paymentMethod, eq(paymentMethod.id, movement.paymentMethodId))
-    .where(and(eq(movement.spaceId, spaceId), lt(movement.date, before)));
+    .where(and(eq(movement.spaceId, spaceId), lt(movement.date, before)))
+    .groupBy(movement.type, paymentMethod.type);
 
-  return Number(row?.total ?? 0);
+  return groups.reduce(
+    (total, g) => total + cashEffect(g.type, g.paymentMethodType, Number(g.total)),
+    0,
+  );
 }
 
 /** Todo lo que necesita la tabla para un rango de periodos (uno o varios seguidos). */

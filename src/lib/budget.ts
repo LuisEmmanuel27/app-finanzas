@@ -1,3 +1,4 @@
+import { cashEffect, type PaymentMethodType } from './cash';
 import type { Period } from './dates';
 import { formatCents } from './money';
 import { project, type AmountVersion, type Schedule } from './schedule';
@@ -26,7 +27,7 @@ export interface BudgetMovement {
   date: string;
   type: string; // 'ingreso' | 'gasto' | 'reembolso' | ...
   amountCents: number;
-  paymentMethodType: 'efectivo' | 'tdc' | 'ahorro' | null;
+  paymentMethodType: PaymentMethodType;
   paymentMethodName?: string | null; // para el gasto por tarjeta (2E)
 }
 
@@ -188,11 +189,11 @@ export function buildPeriodSummary(input: {
   const expense = {
     budgetCents: sum(ofKind('gasto').map((r) => r.budgetCents)),
     realCents: sum(ofKind('gasto').map((r) => r.realCents)),
-    // Con TDC cuenta como gasto, pero no sale del efectivo (plan, decisión 1)
-    cashCents: sum(
+    // Lo que de verdad salió de tu efectivo en gastos (sin TDC ni ahorros)
+    cashCents: -sum(
       movements
-        .filter((m) => expenseLineIds.has(m.budgetLineId) && m.paymentMethodType !== 'tdc')
-        .map(realContribution),
+        .filter((m) => expenseLineIds.has(m.budgetLineId))
+        .map((m) => cashEffect(m.type, m.paymentMethodType, m.amountCents)),
     ),
   };
 
@@ -203,7 +204,8 @@ export function buildPeriodSummary(input: {
 
   const leftover = {
     budgetCents: available.budgetCents - expense.budgetCents,
-    realCents: available.realCents - expense.cashCents,
+    // Todo lo que movió tu efectivo en el periodo, con la regla única de cash.ts
+    realCents: carryOverCents + sum(movements.map((m) => cashEffect(m.type, m.paymentMethodType, m.amountCents))),
   };
 
   // 4. Alertas (nunca bloquean nada, solo avisan). Primero las graves.
