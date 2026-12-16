@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { todayISO } from '@/lib/dates';
 import { estimatePayoff } from '@/lib/debts';
 import { formatCents } from '@/lib/money';
@@ -38,7 +38,8 @@ export async function listDebts(userId: string, spaceId: string) {
       })
       .from(budgetLine)
       .leftJoin(debt, eq(debt.budgetLineId, budgetLine.id))
-      .where(and(eq(budgetLine.spaceId, spaceId), eq(budgetLine.kind, 'deuda')))
+      // Los pagos de tarjeta son partidas de sistema: van en su propia sección
+      .where(and(eq(budgetLine.spaceId, spaceId), eq(budgetLine.kind, 'deuda'), isNull(budgetLine.systemKey)))
       .orderBy(asc(budgetLine.name)),
     db
       .select({
@@ -48,7 +49,8 @@ export async function listDebts(userId: string, spaceId: string) {
       })
       .from(budgetLineAmount)
       .innerJoin(budgetLine, eq(budgetLine.id, budgetLineAmount.budgetLineId))
-      .where(and(eq(budgetLine.spaceId, spaceId), eq(budgetLine.kind, 'deuda'))),
+      // Los pagos de tarjeta son partidas de sistema: van en su propia sección
+      .where(and(eq(budgetLine.spaceId, spaceId), eq(budgetLine.kind, 'deuda'), isNull(budgetLine.systemKey))),
     getPaid(spaceId),
   ]);
 

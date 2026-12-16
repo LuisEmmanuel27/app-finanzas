@@ -1,11 +1,13 @@
 ---
 import BudgetTable from '@/components/budget/BudgetTable.astro';
+import CardDebts from '@/components/budget/CardDebts.astro';
 import PeriodCards from '@/components/budget/PeriodCards.astro';
 import PeriodTotals from '@/components/budget/PeriodTotals.astro';
 import PeriodNav from '@/components/PeriodNav.astro';
 import AppLayout from '@/layouts/AppLayout.astro';
 import { getPeriod, periodFromKey, periodsFrom, prevPeriod, todayISO } from '@/lib/dates';
 import { getBudgetTable } from '@/server/services/budget';
+import { getCardAlerts, listCards } from '@/server/services/cards';
 
 const user = Astro.locals.user!;
 const space = Astro.locals.space!;
@@ -22,6 +24,12 @@ const periods = periodsFrom(prevPeriod(selected, periodType), 6, periodType);
 const table = await getBudgetTable(user.id, space.id, periods);
 const summary = table.summaries[1]; // el elegido
 const isEmpty = table.incomeGroups.length + table.otherGroups.length === 0;
+// Las alertas de tarjeta son de "hoy": solo en el periodo actual
+const isCurrent = selected.key === getPeriod(todayISO(), periodType).key;
+// Las tarjetas son "cómo vas hoy": solo se muestran en el periodo actual
+const [cardAlerts, cards] = isCurrent
+  ? await Promise.all([getCardAlerts(user.id, space.id), listCards(user.id, space.id)])
+  : [[], []];
 ---
 <AppLayout title="Resumen">
   <PeriodNav base={base} period={selected} periodType={periodType} />
@@ -34,7 +42,9 @@ const isEmpty = table.incomeGroups.length + table.otherGroups.length === 0;
       </div>
     ) : (
       <>
-        <PeriodTotals summary={summary} base={base} />
+        <PeriodTotals summary={summary} base={base} extraAlerts={cardAlerts} />
+
+        <CardDebts cards={cards} base={base} />
 
         <div class="cards-view">
           <PeriodCards summary={summary} base={base} />

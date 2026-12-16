@@ -1,14 +1,16 @@
 ---
-import type { PeriodSummary } from '@/lib/budget';
+import type { BudgetAlert, PeriodSummary } from '@/lib/budget';
 import { formatCents } from '@/lib/money';
 
 interface Props {
   summary: PeriodSummary;
   base: string; // /e/<spaceId>, para enlazar cada alerta a su concepto
+  extraAlerts?: BudgetAlert[];
 }
 
-const { summary, base } = Astro.props;
-const { period, carryOverCents, income, expense, available, leftover, alerts, byCard, saving, debt } = summary;
+const { summary, base, extraAlerts = [] } = Astro.props;
+const { period, carryOverCents, income, expense, available, leftover, byCard, saving, debt } = summary;
+const alerts = [...extraAlerts, ...summary.alerts]; // las de tarjeta primero
 const creditCents = expense.realCents - expense.cashCents;
 ---
 <section class="totals" aria-label="Totales del periodo">
@@ -72,7 +74,9 @@ const creditCents = expense.realCents - expense.cashCents;
     <ul class="alerts" role="status">
       {alerts.map((a) => (
         <li class={a.level}>
-          {a.lineId ? (
+          {a.kind === 'tarjeta' ? (
+            <a href={`${base}/deudas`}>{a.message}</a>
+          ) : a.lineId ? (
             <a href={`${base}/conceptos/${a.lineId}/detalle?periodo=${period.key}`}>{a.message}</a>
           ) : (
             a.message

@@ -4,6 +4,7 @@ import { budgetLine, movement, paymentMethod } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
 import { formatCents } from '@/lib/money';
+import { assertCreditAvailable } from './cards';
 
 /** Movimientos de un rango de fechas, con el nombre del concepto y de la forma de pago. */
 export async function listMovements(userId: string, spaceId: string, start: string, end: string) {
@@ -71,6 +72,8 @@ export async function createMovement(userId: string, spaceId: string, input: Cre
   if (line.kind === 'ingreso' && method.type === 'tdc') {
     throw new RuleError('Un ingreso no puede entrar a una tarjeta de crédito.');
   }
+
+  await assertCreditAvailable(spaceId, method, input.amountCents);
 
   await db.insert(movement).values({
     spaceId,

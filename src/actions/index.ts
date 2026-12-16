@@ -4,6 +4,7 @@ import { movements } from './movements';
 import { paymentMethods } from './payment-methods';
 import { savings } from './savings';
 import { debts } from './debts';
+import { cards } from './cards';
 
 export const server = {
   paymentMethods,
@@ -12,4 +13,5 @@ export const server = {
   movements,
   savings,
   debts,
+  cards,
 };

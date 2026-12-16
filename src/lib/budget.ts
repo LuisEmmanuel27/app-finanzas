@@ -58,7 +58,7 @@ export interface CategoryGroup {
 }
 
 export interface BudgetAlert {
-  kind: 'sobregiro' | 'negativo' | 'excedido' | 'cerca';
+  kind: 'sobregiro' | 'negativo' | 'excedido' | 'cerca' | 'tarjeta';
   level: 'danger' | 'warning';
   message: string;
   lineId?: string; // si la alerta es de un concepto, para enlazar a su detalle
@@ -99,11 +99,19 @@ export function lineStatus(kind: LineRow['kind'], budgetCents: number, realCents
 
 /** Cuánto suma un movimiento al "real" de su concepto. */
 function realContribution(m: BudgetMovement): number {
-  if (m.type === 'ingreso' || m.type === 'gasto' || m.type === 'aporte_ahorro' || m.type === 'pago_deuda') {
-    return m.amountCents;
+  switch (m.type) {
+    case 'ingreso':
+    case 'gasto':
+    case 'aporte_ahorro':
+    case 'pago_deuda':
+    case 'pago_tarjeta':
+      return m.amountCents;
+    case 'reembolso':
+    case 'retiro_ahorro':
+      return -m.amountCents;
+    default:
+      return 0;
   }
-  if (m.type === 'reembolso' || m.type === 'retiro_ahorro') return -m.amountCents;
-  return 0;
 }
 
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);

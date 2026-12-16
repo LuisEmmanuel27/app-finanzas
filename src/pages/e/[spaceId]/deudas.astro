@@ -5,6 +5,8 @@ import { formatDate, todayISO } from '@/lib/dates';
 import { formatCents } from '@/lib/money';
 import { amountAt } from '@/lib/schedule';
 import { describeSchedule } from '@/lib/schedule-form';
+import type { StatementStatus } from '@/lib/cards';
+import { listCards } from '@/server/services/cards';
 import { listCategories } from '@/server/services/categories';
 import { listDebts } from '@/server/services/debts';
 import { listSavings } from '@/server/services/savings';
@@ -18,6 +20,7 @@ const results = {
   goal: Astro.getActionResult(actions.savings.setGoal),
   paid: Astro.getActionResult(actions.debts.pay),
   info: Astro.getActionResult(actions.debts.setInfo),
+  cardPaid: Astro.getActionResult(actions.cards.pay),
 };
 const all = Object.values(results);
 if (all.some((r) => r && !r.error)) return Astro.redirect(Astro.url.pathname);
@@ -30,10 +33,12 @@ function errorOf(result: (typeof all)[number]): string | undefined {
     : result.error.message;
 }
 // Cada sección muestra solo los errores de sus formularios
+const cardError = errorOf(results.cardPaid);
 const debtError = errorOf(results.paid) ?? errorOf(results.info);
 const savingError = errorOf(results.moved) ?? errorOf(results.goal);
 
-const [categories, debts, savings] = await Promise.all([
+const [cards, categories, debts, savings] = await Promise.all([
+  listCards(user.id, space.id),
   listCategories(user.id, space.id),
   listDebts(user.id, space.id),
   listSavings(user.id, space.id),
@@ -42,6 +47,13 @@ const debtsCategory = categories.find((c) => c.section === 'deuda');
 const savingsCategory = categories.find((c) => c.section === 'ahorro');
 const today = todayISO();
 
+const STATEMENT_LABELS: Record<StatementStatus, string> = {
+  abierto: 'abierto',
+  por_pagar: 'por pagar',
+  vencido: 'vencido',
+  pagado: 'pagado',
+};
+
 /** Avance (0 a 100) de una cantidad contra su total, o null si no hay total. */
 function progress(cents: number, totalCents: number | null): number | null {
   if (!totalCents) return null;
@@ -49,6 +61,113 @@ function progress(cents: number, totalCents: number | null): number | null {
 }
 ---
 <AppLayout title="Deudas y ahorros">
+  <section class="block">
+    <h2 class="block-title">Tarjetas de crédito</h2>
+
+    {cardError && <p class="error">{cardError}</p>}
+
+    {
+      cards.length === 0 && (
+        <p class="muted">
+          No tienes tarjetas de crédito. Agrégalas en{' '}
+          <a href={`${base}/ajustes/formas-de-pago`}>Ajustes → Formas de pago</a>.
+        </p>
+      )
+    }
+
+    <ul class="plans">
+      {
+        cards.map((card) => {
+          const summary = card.summary;
+          return (
+            <li class="plan" id={`tarjeta-${card.id}`}>
+              <div class="plan-head">
+                <strong>{card.name}</strong>
+                {summary && (
+                  <span class:list={['num', 'balance', summary.balanceCents > 0 ? 'expense' : 'income']}>
+                    {formatCents(summary.balanceCents)}
+                  </span>
+                )}
+              </div>
+
+              {!summary ? (
+                <small class="muted">
+                  Falta su día de corte o de pago.{' '}
+                  <a href={`${base}/ajustes/formas-de-pago`}>Configúralo</a>.
+                </small>
+              ) : (
+                <>
+                  {summary.dueCents > 0 && summary.nextDueDate ? (
+                    <p class:list={['due', { overdue: summary.nextDueDate < today }]}>
+                      Pagar <strong class="num">{formatCents(summary.dueCents)}</strong>{' '}
+                      {summary.nextDueDate < today ? 'vencido desde el' : 'antes del'}{' '}
+                      {formatDate(summary.nextDueDate)}
+                    </p>
+                  ) : (
+                    <p class="muted">Nada pendiente de cortes cerrados.</p>
+                  )}
+                  <small class="muted">
+                    Corte abierto: {formatCents(summary.openCents)} · corta el día {card.cutDay} y
+                    se paga el {card.dueDay}
+                  </small>
+                  {summary.creditCents > 0 && (
+                    <small class="income">Saldo a favor: {formatCents(summary.creditCents)}</small>
+                  )}
+
+                  {summary.balanceCents > 0 && (
+                    <details>
+                      <summary>Registrar pago</summary>
+                      <form method="POST" action={actions.cards.pay} class="form">
+                        <input type="hidden" name="spaceId" value={space.id} />
+                        <input type="hidden" name="id" value={card.id} />
+                        <div class="two">
+                          <label class="field">
+                            <span>Monto</span>
+                            <input
+                              name="amount"
+                              inputmode="decimal"
+                              required
+                              value={((summary.dueCents || summary.balanceCents) / 100).toFixed(2)}
+                            />
+                          </label>
+                          <label class="field">
+                            <span>Fecha</span>
+                            <input type="date" name="date" value={today} required />
+                          </label>
+                        </div>
+                        <button class="button" type="submit">Guardar pago</button>
+                      </form>
+                    </details>
+                  )}
+
+                  {summary.statements.length > 0 && (
+                    <details>
+                      <summary>Cortes</summary>
+                      <ul class="statements">
+                        {summary.statements
+                          .slice(-4)
+                          .reverse()
+                          .map((st) => (
+                            <li>
+                              <span>
+                                Corte {formatDate(st.cutDate)}
+                                <small class="muted"> · {STATEMENT_LABELS[st.status]}</small>
+                              </span>
+                              <span class="num">{formatCents(st.chargesCents)}</span>
+                            </li>
+                          ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })
+      }
+    </ul>
+  </section>
+
   <section class="block">
     <header class="block-header">
       <h2>Deudas</h2>
@@ -303,6 +422,7 @@ function progress(cents: number, totalCents: number | null): number | null {
     gap: 1rem;
     padding: 0;
     list-style: none;
+    scroll-margin-top: 1rem;
 
     @include desktop {
       grid-template-columns: repeat(2, 1fr);
@@ -359,6 +479,32 @@ function progress(cents: number, totalCents: number | null): number | null {
     align-items: center;
     cursor: pointer;
     color: var(--color-primary);
+  }
+
+  .block-title {
+    margin-bottom: 1rem;
+  }
+
+  .due {
+    font-size: 1.05rem;
+  }
+
+  .overdue {
+    color: var(--color-expense);
+    font-weight: 600;
+  }
+
+  .statements {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+    }
   }
 
   .choice {
