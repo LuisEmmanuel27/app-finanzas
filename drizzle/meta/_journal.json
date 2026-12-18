@@ -43,6 +43,13 @@
       "when": 1797284390200,
       "tag": "0005_happy_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797611337080,
+      "tag": "0006_condemned_azazel",
+      "breakpoints": true
     }
   ]
 }

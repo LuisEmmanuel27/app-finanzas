@@ -2,6 +2,13 @@ import { defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
 import { createMovement, createRefund, deleteMovement } from '@/server/services/movements';
 import { money, requireUser, run } from './shared';
+import { MSI_OPTIONS } from '@/lib/msi';
+
+const msiMonths = z.coerce
+  .number()
+  .int()
+  .refine((n) => n === 0 || (MSI_OPTIONS as readonly number[]).includes(n), 'Elige los meses')
+  .optional();
 
 export const movements = {
   create: defineAction({
@@ -17,13 +24,14 @@ export const movements = {
         date: z.string({ error: 'Elige la fecha' }).regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha no válida'),
         description: z.string().trim().max(100, 'Máximo 100 caracteres').nullish(),
         notes: z.string().trim().max(500, 'Máximo 500 caracteres').nullish(),
+        msiMonths,
       })
       .superRefine((data, ctx) => {
         if (!data.amount) {
           ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Indica un monto mayor a 0' });
         }
       }),
-    handler: async ({ spaceId, amount, description, notes, ...input }, ctx) => {
+    handler: async ({ spaceId, amount, description, notes, msiMonths, ...input }, ctx) => {
       const user = requireUser(ctx.locals);
       await run(() =>
         createMovement(user.id, spaceId, {
@@ -31,6 +39,7 @@ export const movements = {
           amountCents: amount ?? 0,
           description: description || null,
           notes: notes || null,
+          msiMonths: msiMonths || null, // "" (de contado) llega como 0
         }),
       );
       // La página usa la fecha para mostrarte el periodo donde quedó

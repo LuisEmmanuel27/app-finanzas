@@ -26,7 +26,8 @@ export function dueDateFor(cutDate: string, dueDay: number): string {
   return clampDay(next.year, next.month, dueDay);
 }
 
-export type StatementStatus = 'abierto' | 'por_pagar' | 'vencido' | 'pagado';
+// futuro: cortes que aún no empiezan, con mensualidades de MSI ya programadas
+export type StatementStatus = 'futuro' | 'abierto' | 'por_pagar' | 'vencido' | 'pagado';
 
 export interface Statement {
   cutDate: string;
@@ -42,6 +43,7 @@ export interface CardSummary {
   dueCents: number; // lo de cortes ya cerrados que falta pagar
   nextDueDate: string | null; // la fecha límite más próxima con algo pendiente
   openCents: number; // lo que llevas en el corte que sigue abierto
+  futureCents: number; // mensualidades de MSI de cortes que aún no empiezan
   balanceCents: number; // todo lo que debes a la tarjeta (cerrado + abierto)
   creditCents: number; // saldo a favor si pagaste de más
 }
@@ -65,6 +67,9 @@ export function buildCardSummary(
     byCut.set(cut, (byCut.get(cut) ?? 0) + c.amountCents);
   }
 
+  // El corte abierto es el primero que aún no cierra; los de después son futuros
+  const openCut = cutDateFor(today, cutDay);
+
   // 2. Aplicar los pagos del más viejo al más nuevo
   let available = paidCents;
   const statements: Statement[] = [...byCut.keys()].sort().map((cutDate) => {
@@ -75,7 +80,8 @@ export function buildCardSummary(
     const dueDate = dueDateFor(cutDate, dueDay);
 
     let status: StatementStatus;
-    if (cutDate >= today) status = 'abierto';
+    if (cutDate > openCut) status = 'futuro';
+    else if (cutDate >= today) status = 'abierto';
     else if (pendingCents <= 0) status = 'pagado';
     else if (dueDate < today) status = 'vencido';
     else status = 'por_pagar';
@@ -83,8 +89,9 @@ export function buildCardSummary(
     return { cutDate, dueDate, chargesCents, paidCents: applied, pendingCents, status };
   });
 
-  const closed = statements.filter((s) => s.status !== 'abierto');
+  const closed = statements.filter((s) => s.status !== 'abierto' && s.status !== 'futuro');
   const open = statements.filter((s) => s.status === 'abierto');
+  const future = statements.filter((s) => s.status === 'futuro');
   const pendingClosed = closed.filter((s) => s.pendingCents > 0);
   const balanceCents = statements.reduce((t, s) => t + s.pendingCents, 0);
 
@@ -93,6 +100,7 @@ export function buildCardSummary(
     dueCents: pendingClosed.reduce((t, s) => t + s.pendingCents, 0),
     nextDueDate: pendingClosed[0]?.dueDate ?? null,
     openCents: open.reduce((t, s) => t + s.pendingCents, 0),
+    futureCents: future.reduce((t, s) => t + s.pendingCents, 0),
     balanceCents,
     creditCents: Math.max(0, available),
   };

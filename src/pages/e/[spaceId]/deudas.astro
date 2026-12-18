@@ -52,6 +52,7 @@ const STATEMENT_LABELS: Record<StatementStatus, string> = {
   por_pagar: 'por pagar',
   vencido: 'vencido',
   pagado: 'pagado',
+  futuro: 'próximo',
 };
 
 /** Avance (0 a 100) de una cantidad contra su total, o null si no hay total. */
@@ -110,6 +111,9 @@ function progress(cents: number, totalCents: number | null): number | null {
                     Corte abierto: {formatCents(summary.openCents)} · corta el día {card.cutDay} y
                     se paga el {card.dueDay}
                   </small>
+                  {summary.futureCents > 0 && (
+                    <small class="muted">MSI de los siguientes cortes: {formatCents(summary.futureCents)}</small>
+                  )}
                   {summary.creditCents > 0 && (
                     <small class="income">Saldo a favor: {formatCents(summary.creditCents)}</small>
                   )}
@@ -145,6 +149,7 @@ function progress(cents: number, totalCents: number | null): number | null {
                       <summary>Cortes</summary>
                       <ul class="statements">
                         {summary.statements
+                          .filter((st) => st.status !== 'futuro')
                           .slice(-4)
                           .reverse()
                           .map((st) => (

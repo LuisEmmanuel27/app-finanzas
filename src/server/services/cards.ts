@@ -4,10 +4,11 @@ import { buildCardSummary } from '@/lib/cards';
 import { formatDate, todayISO } from '@/lib/dates';
 import { formatCents } from '@/lib/money';
 import { db } from '@/server/db/client';
-import { budgetLine, category, movement, paymentMethod } from '@/server/db/schema';
+import { budgetLine, category, installmentPlan, movement, paymentMethod } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
 import { findCashMethodId } from './payment-methods';
+import { cardCharges } from '@/lib/msi';
 
 type CardMethod = typeof paymentMethod.$inferSelect;
 
@@ -48,22 +49,30 @@ async function ensureCardLine(spaceId: string, method: CardMethod): Promise<stri
   return id;
 }
 
-/** Compras (+) y reembolsos (−) hechos con la tarjeta, y todo lo que se le ha pagado. */
+/**
+ * Lo que la tarjeta te ha cargado (compras +, reembolsos −, MSI mes por mes)
+ * y todo lo que se le ha pagado.
+ */
 async function loadCardMoney(method: CardMethod, lineId: string) {
-  const [charges, [paid]] = await Promise.all([
+  const [rows, [paid]] = await Promise.all([
     db
       .select({
+        id: movement.id,
         date: movement.date,
-        amountCents: sql<number>`case when ${movement.type} = 'reembolso' then -${movement.amountCents} else ${movement.amountCents} end`,
+        type: movement.type,
+        amountCents: movement.amountCents,
+        refundOfId: movement.refundOfId,
+        msiMonths: installmentPlan.months,
       })
       .from(movement)
+      .leftJoin(installmentPlan, eq(installmentPlan.movementId, movement.id))
       .where(and(eq(movement.paymentMethodId, method.id), inArray(movement.type, ['gasto', 'reembolso']))),
     db
       .select({ total: sql<number>`coalesce(sum(${movement.amountCents}), 0)` })
       .from(movement)
       .where(and(eq(movement.budgetLineId, lineId), eq(movement.type, 'pago_tarjeta'))),
   ]);
-  return { charges, paidCents: Number(paid.total) };
+  return { charges: cardCharges(rows), paidCents: Number(paid.total) };
 }
 
 const sumCharges = (charges: { amountCents: number }[]) =>

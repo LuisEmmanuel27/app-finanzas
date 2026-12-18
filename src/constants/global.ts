@@ -1,0 +1,1 @@
+export const MSI_LENGTH = 24; // meses máximos que ofrecemos en el formulario, max 48

@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, lte, count, sum } from 'drizzle-orm';
 import { db } from '@/server/db/client';
-import { budgetLine, movement, paymentMethod } from '@/server/db/schema';
+import { budgetLine, installmentPlan, movement, paymentMethod } from '@/server/db/schema';
 import { RuleError } from '@/server/errors';
 import { ForbiddenError, requireMember } from '@/server/permissions';
 import { formatCents } from '@/lib/money';
@@ -21,10 +21,12 @@ export async function listMovements(userId: string, spaceId: string, start: stri
       createdBy: movement.createdBy,
       lineName: budgetLine.name,
       paymentMethodName: paymentMethod.name,
+      msiMonths: installmentPlan.months,
     })
     .from(movement)
     .innerJoin(budgetLine, eq(budgetLine.id, movement.budgetLineId))
     .leftJoin(paymentMethod, eq(paymentMethod.id, movement.paymentMethodId))
+    .leftJoin(installmentPlan, eq(installmentPlan.movementId, movement.id))
     .where(and(eq(movement.spaceId, spaceId), gte(movement.date, start), lte(movement.date, end)))
     .orderBy(desc(movement.date), desc(movement.createdAt));
 }
@@ -36,6 +38,7 @@ export interface CreateMovementInput {
   amountCents: number;
   description: string | null;
   notes: string | null;
+  msiMonths?: number | null; // solo compras con TDC a meses sin intereses
 }
 
 export async function createMovement(userId: string, spaceId: string, input: CreateMovementInput) {
@@ -73,9 +76,19 @@ export async function createMovement(userId: string, spaceId: string, input: Cre
     throw new RuleError('Un ingreso no puede entrar a una tarjeta de crédito.');
   }
 
+  const months = input.msiMonths ?? null;
+  if (months && (line.kind !== 'gasto' || method.type !== 'tdc')) {
+    throw new RuleError('Los meses sin intereses son solo para gastos con tarjeta de crédito.');
+  }
+  if (months && input.amountCents < months * 100) {
+    throw new RuleError(`A ${months} meses, la compra debe ser de al menos ${formatCents(months * 100)}.`);
+  }
+  // Con MSI el banco aparta la compra completa del límite, no solo la mensualidad
   await assertCreditAvailable(spaceId, method, input.amountCents);
 
-  await db.insert(movement).values({
+  const movementId = crypto.randomUUID();
+  const insertMovement = db.insert(movement).values({
+    id: movementId,
     spaceId,
     date: input.date,
     budgetLineId: line.id,
@@ -86,6 +99,13 @@ export async function createMovement(userId: string, spaceId: string, input: Cre
     notes: input.notes,
     createdBy: userId,
   });
+
+  if (!months) {
+    await insertMovement;
+    return;
+  }
+  // batch: los dos inserts van juntos; si uno falla, no se guarda ninguno
+  await db.batch([insertMovement, db.insert(installmentPlan).values({ movementId, months })]);
 }
 
 export async function deleteMovement(userId: string, spaceId: string, id: string) {

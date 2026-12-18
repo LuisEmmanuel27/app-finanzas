@@ -45,6 +45,9 @@ const usedPct = (balance: number, limit: number) =>
                   {card.balanceCents > 0 ? formatCents(card.balanceCents) : 'Sin deuda'}
                 </strong>
                 <span class="state">{state.text}</span>
+                {card.summary && card.summary.futureCents > 0 && (
+                  <small class="muted num">Incluye {formatCents(card.summary.futureCents)} de MSI por venir</small>
+                )}
 
                 {limit != null && limit > 0 && (
                   <>

@@ -12,6 +12,7 @@ import { listBudgetLines } from '@/server/services/budget-lines';
 import { listMovements } from '@/server/services/movements';
 import { listPaymentMethods } from '@/server/services/payment-methods';
 import PeriodNav from '@/components/PeriodNav.astro';
+import { MSI_OPTIONS, splitEven } from '@/lib/msi';
 
 const user = Astro.locals.user!;
 const space = Astro.locals.space!;
@@ -100,6 +101,7 @@ const balance = totalIncome - totalExpense;
                 <small class="muted">
                   {formatDate(m.date)}
                   {m.paymentMethodName && ` · ${m.paymentMethodName}`}
+                  {m.msiMonths && ` · ${m.msiMonths} MSI de ${formatCents(splitEven(m.amountCents, m.msiMonths)[0])}`}
                   {m.description && ` · ${m.description}`}
                 </small>
               </span>
@@ -204,10 +206,21 @@ const balance = totalIncome - totalExpense;
                 <span>Forma de pago</span>
                 <select name="paymentMethodId" required>
                   {methods.map((m) => (
-                    <option value={m.id} selected={defaultMethodId === m.id}>{m.name}</option>
+                    <option value={m.id} data-type={m.type} selected={defaultMethodId === m.id}>{m.name}</option>
                   ))}
                 </select>
                 {errors.paymentMethodId && <small class="error">{errors.paymentMethodId[0]}</small>}
+              </label>
+
+              <label class="field msi-field">
+                <span>¿A meses sin intereses?</span>
+                <select name="msiMonths">
+                  <option value="">No, de contado</option>
+                  {MSI_OPTIONS.map((n) => (
+                    <option value={n} selected={values.msiMonths === String(n)}>{n} meses</option>
+                  ))}
+                </select>
+                {errors.msiMonths && <small class="error">{errors.msiMonths[0]}</small>}
               </label>
 
               <label class="field">
@@ -307,6 +320,11 @@ const balance = totalIncome - totalExpense;
 
   .detail {
     padding: 0 1rem 0.75rem;
+  }
+
+    // El campo de MSI solo aparece si la forma de pago elegida es una TDC
+  .form:not(:has(option[data-type='tdc']:checked)) .msi-field {
+    display: none;
   }
 
   // ---------- Hoja inferior / modal ----------

@@ -223,6 +223,25 @@ export const movement = sqliteTable(
   ],
 );
 
+/**
+ * Compra a meses sin intereses (3E): el gasto es un movimiento normal con TDC
+ * y aquí se guarda en cuántos meses se paga. Las mensualidades se calculan
+ * (lib/msi.ts), no se guardan: así un reembolso las recalcula solo.
+ */
+export const installmentPlan = sqliteTable(
+  'installment_plan',
+  {
+    id: id(),
+    movementId: text('movement_id')
+      .notNull()
+      .unique()
+      .references(() => movement.id, { onDelete: 'cascade' }),
+    months: integer('months').notNull(),
+    ...timestamps,
+  },
+  (t) => [check('installment_plan_months', sql`${t.months} between 2 and 48`)],
+);
+
 export type PaymentMethod = typeof paymentMethod.$inferSelect;
 export type Category = typeof category.$inferSelect;
 export type BudgetLine = typeof budgetLine.$inferSelect;
@@ -231,4 +250,5 @@ export type Movement = typeof movement.$inferSelect;
 export type MovementType = (typeof movementTypes)[number];
 export type PeriodOverride = typeof periodOverride.$inferSelect;
 export type SavingGoal = typeof savingGoal.$inferSelect;
+export type InstallmentPlan = typeof installmentPlan.$inferSelect;
 export type Debt = typeof debt.$inferSelect;

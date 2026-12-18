@@ -49,3 +49,17 @@ describe('buildCardSummary', () => {
     expect(buildCardSummary(charges, 0, 5, 25, '2026-12-26').statements[0].status).toBe('vencido');
   });
 });
+
+describe('tarjeta con MSI', () => {
+  it('las mensualidades de cortes que no empiezan son futuras, no del corte abierto', () => {
+    // Corte día 5, paga el 25. Hoy 14 dic: el corte abierto es el del 5 ene.
+    const charges = [
+      { date: '2026-12-10', amountCents: 10_000 }, // mensualidad 1
+      { date: '2027-01-10', amountCents: 10_000 }, // 2 (corte 5 feb)
+      { date: '2027-02-10', amountCents: 10_000 }, // 3 (corte 5 mar)
+    ];
+    const s = buildCardSummary(charges, 0, 5, 25, '2026-12-14');
+    expect(s.statements.map((st) => st.status)).toEqual(['abierto', 'futuro', 'futuro']);
+    expect(s).toMatchObject({ openCents: 10_000, futureCents: 20_000, balanceCents: 30_000, dueCents: 0 });
+  });
+});
